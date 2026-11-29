@@ -1,0 +1,185 @@
+<?php
+// Gemeinsame Grundlagen: Konfiguration, Datenbank, Hilfsfunktionen.
+declare(strict_types=1);
+
+const APP_VERSION = '0.1.0';
+date_default_timezone_set('Europe/Zurich');
+
+function cfg(?string $key = null) {
+    static $cfg = null;
+    if ($cfg === null) {
+        $root = dirname(__DIR__);
+        $file = getenv('RP_CONFIG') ?: $root . '/config.php';
+        if (!is_file($file)) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+            echo json_encode(['fehler' => 'Die Datei config.php fehlt. Bitte config.example.php kopieren und anpassen.']);
+            exit;
+        }
+        $cfg = require $file;
+        $cfg += [
+            'app_name' => 'Reiseplaner',
+            'rp_id' => 'localhost',
+            'setup_key' => '',
+            'helfer' => 'deinem Helfer',
+            'helfer_telefon' => '',
+            'km_pro_tag' => 250,
+            'heimat' => 'Zürich HB',
+            'data_dir' => $root . '/data',
+            'cookie_secure' => true,
+            'link_aufloesen' => true,
+        ];
+    }
+    return $key === null ? $cfg : ($cfg[$key] ?? null);
+}
+
+function db(): PDO {
+    static $pdo = null;
+    if ($pdo) return $pdo;
+    $dir = cfg('data_dir');
+    if (!is_dir($dir)) mkdir($dir, 0770, true);
+    if (!is_dir("$dir/fotos")) mkdir("$dir/fotos", 0770, true);
+    if (!is_file("$dir/.htaccess")) file_put_contents("$dir/.htaccess", "Require all denied\n");
+    $pdo = new PDO('sqlite:' . $dir . '/reiseplaner.sqlite');
+    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+    $pdo->exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+    schema($pdo);
+    return $pdo;
+}
+
+function schema(PDO $pdo): void {
+    $pdo->exec(<<<SQL
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, rolle TEXT NOT NULL,
+  erstellt TEXT NOT NULL, aktiv INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS credentials (
+  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+  public_key TEXT NOT NULL, zaehler INTEGER NOT NULL DEFAULT 0,
+  erstellt TEXT NOT NULL, zuletzt TEXT
+);
+CREATE TABLE IF NOT EXISTS einladungen (
+  hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+  ablauf INTEGER NOT NULL, benutzt INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sitzungen (
+  hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+  ablauf INTEGER NOT NULL, erstellt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS challenges (
+  id TEXT PRIMARY KEY, challenge TEXT NOT NULL, zweck TEXT NOT NULL,
+  user_id TEXT, ablauf INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS schluessel (
+  hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
+  art TEXT NOT NULL, erstellt TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS orte (
+  id TEXT PRIMARY KEY, titel TEXT NOT NULL, lat REAL, lng REAL,
+  kategorie TEXT, notiz TEXT, status TEXT, link TEXT, quelle TEXT,
+  erstellt_von TEXT, erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
+);
+CREATE TABLE IF NOT EXISTS fotos (
+  id TEXT PRIMARY KEY, ort_id TEXT NOT NULL, erstellt TEXT NOT NULL, geloescht TEXT
+);
+CREATE TABLE IF NOT EXISTS eingang (
+  id TEXT PRIMARY KEY, user_id TEXT, text TEXT, link TEXT, titel TEXT,
+  lat REAL, lng REAL, erstellt TEXT NOT NULL, erledigt TEXT
+);
+CREATE TABLE IF NOT EXISTS touren (
+  id TEXT PRIMARY KEY, titel TEXT NOT NULL, notiz TEXT, stopps TEXT NOT NULL DEFAULT '[]',
+  erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
+);
+CREATE TABLE IF NOT EXISTS fenster (
+  id TEXT PRIMARY KEY, titel TEXT NOT NULL, von TEXT NOT NULL, bis TEXT NOT NULL,
+  notiz TEXT, erstellt_von TEXT, erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
+);
+CREATE TABLE IF NOT EXISTS treffen (
+  id TEXT PRIMARY KEY, titel TEXT NOT NULL, ort_name TEXT, lat REAL, lng REAL,
+  von TEXT NOT NULL, bis TEXT, anreise TEXT, notiz TEXT, status TEXT NOT NULL,
+  vorgeschlagen_von TEXT, bestaetigt_von TEXT, erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
+);
+SQL);
+}
+
+function jetzt(): string { return gmdate('Y-m-d\TH:i:s\Z'); }
+
+function uuid(): string {
+    $b = random_bytes(16);
+    $b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+    $b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+    return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($b), 4));
+}
+
+function ist_uuid($v): bool {
+    return is_string($v) && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $v) === 1;
+}
+
+function token(): string { return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='); }
+function th(string $t): string { return hash('sha256', $t); }
+
+function b64u_enc(string $bin): string { return rtrim(strtr(base64_encode($bin), '+/', '-_'), '='); }
+function b64u_dec(string $s): string {
+    $d = base64_decode(strtr($s, '-_', '+/') . str_repeat('=', (4 - strlen($s) % 4) % 4), true);
+    if ($d === false) fehler('Ungültige Daten.', 400);
+    return $d;
+}
+
+function antwort($daten, int $code = 200): never {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($daten, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function fehler(string $text, int $code = 400): never {
+    antwort(['fehler' => $text], $code);
+}
+
+function eingabe(): array {
+    static $in = null;
+    if ($in !== null) return $in;
+    $raw = file_get_contents('php://input') ?: '';
+    if (strlen($raw) > 12 * 1024 * 1024) fehler('Die Daten sind zu gross.', 413);
+    $ct = $_SERVER['CONTENT_TYPE'] ?? '';
+    if (str_contains($ct, 'application/json')) {
+        $in = json_decode($raw, true);
+        if (!is_array($in)) $in = [];
+    } else {
+        $in = $_POST;
+    }
+    return $in;
+}
+
+/** Text säubern: Steuerzeichen raus, Länge begrenzen. */
+function txt($v, int $max = 2000): ?string {
+    if ($v === null) return null;
+    if (!is_scalar($v)) return null;
+    $s = (string)$v;
+    if (!mb_check_encoding($s, 'UTF-8')) $s = mb_convert_encoding($s, 'UTF-8', 'UTF-8');
+    $s = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $s) ?? '';
+    $s = trim($s);
+    if (mb_strlen($s) > $max) $s = mb_substr($s, 0, $max);
+    return $s;
+}
+
+function zahl($v, float $min, float $max): ?float {
+    if ($v === null || $v === '') return null;
+    if (!is_numeric($v)) return null;
+    $f = (float)$v;
+    return ($f < $min || $f > $max) ? null : $f;
+}
+
+function datum($v): ?string {
+    if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $v)) return null;
+    [$y, $m, $d] = array_map('intval', explode('-', $v));
+    return checkdate($m, $d, $y) ? $v : null;
+}
+
+function link_ok($v): ?string {
+    $s = txt($v, 2000);
+    if (!$s) return null;
+    return preg_match('#^https?://#i', $s) ? $s : null;
+}
