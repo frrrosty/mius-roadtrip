@@ -45,19 +45,57 @@ node tests/e2e.js http://localhost:8080
 
 Der Test spielt drei Personen mit simuliertem iPhone und virtuellem Passkey durch: Einrichtung, Einladungen, Orte mit Foto, Tour, Teilen per Kurzbefehl, freie Tage, Treffen vorschlagen und bestätigen, Kalender, Papierkorb, Offline, An- und Abmelden, Sicherheitsprüfungen, Export. Seit 0.2.0 kommt das Fest dazu (Gästeseite, Druckkarte, Ablauf, Gästebuch). Stand 2026-11-29: 69 von 69 Prüfungen bestanden. Die Testkonfiguration braucht `setup_key => 'test-einrichtung-123456'`.
 
-## Aufschalten (z. B. reise.mius.ch)
+## Aufschalten auf roadtrip.mius.ch
 
-1. Subdomain mit HTTPS einrichten. Document Root auf `public/` setzen, `lib/`, `data/` und `config.php` liegen eine Ebene darüber.
-2. `config.php` anlegen: `rp_id` = Domain (z. B. `reise.mius.ch`), langer `setup_key`, `helfer` und `helfer_telefon`. **`rp_id` später nie ändern**, sonst sind alle Passkeys ungültig.
-3. Seite öffnen, «Erste Einrichtung» mit Name und `setup_key`, eigenes iPhone als Schlüssel einrichten.
-4. Unter «Mehr › Zugänge verwalten» Zugänge für Schwager (Reisender) und Partnerin erstellen und Einladungslinks schicken.
-5. Bei der Übergabe gemeinsam: App zum Home-Bildschirm hinzufügen, Kurzbefehl einrichten (Anleitung in der App unter «Mehr › Teilen vom iPhone einrichten»), Kalender abonnieren.
+Ordner auf dem Server (Beispiel), der Webordner zeigt auf `public/`:
 
-Hinweis: Die `.htaccess` erzwingt HTTPS. Falls der Hoster HTTPS über einen Proxy macht und es eine Umleitungsschleife gibt, die zwei HTTPS-Zeilen entfernen.
+```
+/home/<benutzer>/roadtrip/          ← ZIEL_PFAD
+  config.php    (nur auf dem Server)
+  data/         (Datenbank, Fotos, Sicherungen; nur auf dem Server)
+  lib/  werkzeuge/
+  public/       ← Document Root der Subdomain roadtrip.mius.ch
+```
+
+**Beim Anbieter (einmalig)**
+1. Subdomain `roadtrip.mius.ch` anlegen, Document Root auf `…/roadtrip/public` setzen.
+2. HTTPS (Let's Encrypt) einschalten. Ohne HTTPS funktionieren Passkeys nicht.
+3. PHP 8.1 oder neuer für die Subdomain wählen.
+4. SSH-Zugang mit Schlüssel einrichten. Den **privaten** Schlüssel nie weitergeben, auch nicht an Claude.
+
+**Hochladen (vom eigenen Rechner)**
+```bash
+cd prototypen/camper-reiseplaner
+cat > werkzeuge/deploy.env <<'X'
+ZIEL_HOST=ssh-host-des-anbieters
+ZIEL_USER=benutzer
+ZIEL_PFAD=/home/benutzer/roadtrip
+ZIEL_PORT=22
+X
+werkzeuge/deploy.sh          # zeigt zuerst einen Probelauf, dann Rückfrage
+```
+`config.php` und `data/` auf dem Server werden nie überschrieben. Für spätere Updates genügt wieder `werkzeuge/deploy.sh`.
+
+**Auf dem Server (einmalig, per SSH)**
+```bash
+cd ~/roadtrip
+bash werkzeuge/neue-config.sh roadtrip.mius.ch "Samuel" "079 …"   # gibt den Einrichtungsschlüssel aus
+php werkzeuge/pruefen.php                                          # alles «OK»?
+crontab -e   # Zeile ergänzen:  0 3 * * *  php /home/benutzer/roadtrip/werkzeuge/sicherung.php
+```
+In `config.php` noch `app_name` anpassen (z. B. «Roadtrip»). **`rp_id` danach nie mehr ändern**, sonst sind alle Passkeys ungültig.
+
+**Im Browser**
+1. https://roadtrip.mius.ch öffnen, «Erste Einrichtung» mit eigenem Namen und Einrichtungsschlüssel, eigenes iPhone als Schlüssel einrichten.
+2. «Mehr › Zugänge verwalten»: Zugang «Marcel» (Reisender) und Zugang für seine Frau (Partnerin) anlegen. Die Einladungslinks erst bei der Übergabe verwenden.
+3. Selbst durchspielen: Ort merken, Foto, Tour, Treffen, Kurzbefehl, Kalender.
+4. «Mehr › QR-Code fürs Fest»: Code erstellen, Karte drucken, mit einem fremden Handy testen.
+
+Falls die Seite nach dem Hochladen eine Umleitungsschleife zeigt: In `public/.htaccess` die zwei Zeilen unter «Immer HTTPS» entfernen (manche Anbieter leiten selbst um). Falls der Kurzbefehl «Schlüssel stimmt nicht» meldet, obwohl er stimmt: Der Anbieter reicht den Authorization-Kopf nicht weiter. Dann bitte melden, es gibt eine Ausweichlösung.
 
 ## Fahrplan bis zum Fest am 12. Dezember
 
-1. Bis etwa 5. Dezember: Subdomain aufschalten, eigenen Zugang einrichten, auf dem eigenen iPhone durchspielen (Face ID, Orte, Kurzbefehl, Kalender).
+1. 30. November: roadtrip.mius.ch mit SSH anlegen. Bis etwa 5. Dezember: aufschalten, eigenen Zugang einrichten, auf dem eigenen iPhone durchspielen (Face ID, Orte, Kurzbefehl, Kalender).
 2. QR-Code fürs Fest erstellen (Gültig bis z. B. 31. Dezember, damit auch Nachzügler noch schreiben können), Karte drucken und vorher mit einem fremden Handy testen.
 3. Ein paar Einträge vorab sammeln (Familie), damit die App bei der Übergabe nicht leer ist.
 4. Am Fest: Karten auf die Tische, Gäste schreiben. Die Einladung für den Schwager selbst erst bei der Übergabe einrichten, zusammen mit ihm.
