@@ -1,4 +1,4 @@
-# Camper-Reiseplaner (Prototyp 0.1.0)
+# Camper-Reiseplaner (Prototyp 0.2.0)
 
 Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nach ihren freien Tagen abmachen. Konzept: [`ideen/camper-reiseplaner.md`](../../ideen/camper-reiseplaner.md).
 
@@ -12,6 +12,7 @@ Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nac
 - **DAU-sicher**: grosse Knöpfe und Schrift, Rückfragen vor dem Löschen, «Rückgängig», Papierkorb, Warnung vor ungespeicherten Änderungen, verständliche Fehlermeldungen mit Name und Telefon des Helfers.
 - **Ohne Internet**: App startet offline, Einträge werden in einer Warteschlange gesammelt und später gesendet (ohne Doppelte). Zuletzt gesehene Kartenausschnitte bleiben erhalten.
 - **Sicherung**: alle Daten als JSON, Orte als GPX.
+- **Fest-QR-Code (neu in 0.2.0)**: Der Verwalter erstellt unter «Mehr › QR-Code fürs Fest» einen Code mit Titel, Text und Ablaufdatum und druckt ihn als A5-Karte. Gäste scannen ihn und schenken ohne Anmeldung einen Lieblingsort (mit Suche auf der Karte), ein paar Worte und auf Wunsch ein Foto. Die Orte landen mit Absender («Tipp von: Tante Rosmarie (Fest zum 60.)») in der Ortsliste, alles zusammen im «Gästebuch vom Fest». Schutz: geheimer Schlüssel im Code, nach dem Ablaufdatum geschlossen, jederzeit sofort schliessbar oder neu erstellbar, Mengenbegrenzung, Einträge löschbar (Papierkorb).
 
 ## Aufbau
 
@@ -42,7 +43,7 @@ RP_CONFIG=/pfad/zu/test-config.php php -S localhost:8080 -t public
 node tests/e2e.js http://localhost:8080
 ```
 
-Der Test spielt drei Personen mit simuliertem iPhone und virtuellem Passkey durch: Einrichtung, Einladungen, Orte mit Foto, Tour, Teilen per Kurzbefehl, freie Tage, Treffen vorschlagen und bestätigen, Kalender, Papierkorb, Offline, An- und Abmelden, Sicherheitsprüfungen, Export. Stand 2026-11-29: 52 von 52 Prüfungen bestanden. Die Testkonfiguration braucht `setup_key => 'test-einrichtung-123456'`.
+Der Test spielt drei Personen mit simuliertem iPhone und virtuellem Passkey durch: Einrichtung, Einladungen, Orte mit Foto, Tour, Teilen per Kurzbefehl, freie Tage, Treffen vorschlagen und bestätigen, Kalender, Papierkorb, Offline, An- und Abmelden, Sicherheitsprüfungen, Export. Seit 0.2.0 kommt das Fest dazu (Gästeseite, Druckkarte, Ablauf, Gästebuch). Stand 2026-11-29: 69 von 69 Prüfungen bestanden. Die Testkonfiguration braucht `setup_key => 'test-einrichtung-123456'`.
 
 ## Aufschalten (z. B. reise.mius.ch)
 
@@ -53,6 +54,14 @@ Der Test spielt drei Personen mit simuliertem iPhone und virtuellem Passkey durc
 5. Bei der Übergabe gemeinsam: App zum Home-Bildschirm hinzufügen, Kurzbefehl einrichten (Anleitung in der App unter «Mehr › Teilen vom iPhone einrichten»), Kalender abonnieren.
 
 Hinweis: Die `.htaccess` erzwingt HTTPS. Falls der Hoster HTTPS über einen Proxy macht und es eine Umleitungsschleife gibt, die zwei HTTPS-Zeilen entfernen.
+
+## Fahrplan bis zum Fest am 12. Dezember
+
+1. Bis etwa 5. Dezember: Subdomain aufschalten, eigenen Zugang einrichten, auf dem eigenen iPhone durchspielen (Face ID, Orte, Kurzbefehl, Kalender).
+2. QR-Code fürs Fest erstellen (Gültig bis z. B. 31. Dezember, damit auch Nachzügler noch schreiben können), Karte drucken und vorher mit einem fremden Handy testen.
+3. Ein paar Einträge vorab sammeln (Familie), damit die App bei der Übergabe nicht leer ist.
+4. Am Fest: Karten auf die Tische, Gäste schreiben. Die Einladung für den Schwager selbst erst bei der Übergabe einrichten, zusammen mit ihm.
+5. Nach dem Fest: Gästeseite schliessen.
 
 ## Bekannte Grenzen
 

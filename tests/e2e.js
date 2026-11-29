@@ -386,7 +386,80 @@ async function ortMerken(page, titel, suche, kategorie) {
     const json = await bruno.evaluate(async () => (await (await fetch('api.php?a=export&format=json')).json()).orte.length);
     pruefe(json >= 7, `Sicherung als JSON mit ${json} Orten`);
 
-    for (const p of [admin, bruno, vreni]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
+    // ---------- 14. Fest: QR-Code und Gästeseite ----------
+    console.log('14. Fest');
+    await admin.goto(`${BASIS}/#/fest`);
+    await admin.reload();
+    await admin.waitForSelector('#fest-titel');
+    pruefe((await admin.inputValue('#fest-titel')) === 'Bruno wird 60!', 'Titel ist mit dem Namen des Reisenden vorausgefüllt');
+    await knopf(admin, 'QR-Code erstellen').click();
+    await admin.waitForSelector('#fest-qr');
+    const festUrl = (await admin.locator('.code').textContent()).trim();
+    pruefe(/fest\.html\?k=/.test(festUrl), 'QR-Code und Link zur Gästeseite erstellt');
+    pruefe(await admin.locator('#fest-qr').evaluate((i) => i.naturalWidth > 100), 'QR-Code-Bild ist sichtbar');
+    await foto(admin, '18-fest-qr');
+    await admin.evaluate(() => window.druckVorbereiten());
+    await admin.pdf({ path: path.join(AUSGABE, 'fest-karte.pdf'), preferCSSPageSize: true, printBackground: true });
+    await admin.evaluate(() => document.getElementById('druck')?.remove());
+    const seiten = (fs.readFileSync(path.join(AUSGABE, 'fest-karte.pdf'), 'latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+    pruefe(seiten === 1, `Druckkarte passt auf eine A5-Seite (${seiten} Seite)`);
+
+    const gast = await person(browser, 'Gast');
+    await gast.goto(festUrl);
+    await gast.waitForSelector('#g-name');
+    pruefe((await gast.locator('h1').textContent()) === 'Bruno wird 60!', 'Gästeseite zeigt den Titel');
+    await foto(gast, '19-fest-gast');
+    await gast.click('#g-senden');
+    pruefe((await gast.locator('.meldung').textContent()).includes('Namen'), 'Ohne Namen kommt ein freundlicher Hinweis');
+    await gast.fill('#g-name', 'Tante Rosmarie');
+    await gast.fill('#g-ort', 'Gorges du Verdon');
+    await knopf(gast, 'Auf der Karte finden').click();
+    await gast.locator('.liste .zeile').first().click();
+    await gast.locator('.kachel[data-kat="natur"]').click();
+    await gast.fill('#g-nachricht', 'Unbedingt mit dem Kanu fahren! Alles Gute zum 60.');
+    await gast.setInputFiles('#g-foto', path.join(__dirname, '..', 'public', 'icon-512.png'));
+    await gast.waitForSelector('.fotos img');
+    await gast.click('#g-senden');
+    await gast.waitForSelector('text=Danke, Tante Rosmarie!');
+    pruefe(true, 'Gast hat Tipp mit Ort, Text und Foto geschenkt');
+    await foto(gast, '20-fest-danke');
+    await knopf(gast, 'Noch einen Tipp schenken').click();
+    pruefe((await gast.inputValue('#g-name')) === 'Tante Rosmarie', 'Name bleibt für den nächsten Tipp gespeichert');
+    await gast.fill('#g-nachricht', 'Gute Fahrt und viele schöne Begegnungen!');
+    await gast.click('#g-senden');
+    await gast.waitForSelector('text=Deine Worte sind angekommen');
+    pruefe(true, 'Auch nur ein Gruss ohne Ort geht');
+
+    const falsch = await person(browser, 'Falsch');
+    await falsch.goto(`${BASIS}/fest.html?k=erfunden-erfunden-erfunden`);
+    await falsch.waitForSelector('text=nicht (mehr) gültig');
+    pruefe(true, 'Erfundener Code wird abgelehnt');
+    const ohneSchluessel = await (await fetch(`${BASIS}/api.php?a=fest_eintrag`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: JSON.stringify({ id: '11111111-1111-4111-8111-111111111111', name: 'Spam', nachricht: 'x' }) })).status;
+    pruefe(ohneSchluessel === 410, 'Einträge ohne gültigen Code werden abgelehnt');
+
+    // Fest vorbei: Ablaufdatum in der Vergangenheit
+    await admin.fill('#fest-bis', '2020-01-01');
+    await knopf(admin, 'Änderungen speichern').click();
+    await admin.waitForSelector('.toast');
+    await gast.goto(festUrl); await gast.reload();
+    await gast.waitForSelector('text=Das Fest ist vorbei');
+    pruefe(true, 'Nach dem Ablaufdatum ist die Gästeseite zu');
+
+    await bruno.reload();
+    await bruno.goto(`${BASIS}/#/orte`);
+    await bruno.waitForSelector('.fest-banner');
+    pruefe((await bruno.locator('.fest-banner').textContent()).includes('2 Tipps'), 'Bruno sieht den Hinweis auf 2 Fest-Einträge');
+    await foto(bruno, '21-orte-fest-banner');
+    await bruno.click('.fest-banner');
+    await bruno.waitForSelector('.gast-eintrag');
+    pruefe(await bruno.locator('.gast-eintrag').count() === 2, 'Gästebuch zeigt beide Einträge');
+    pruefe(await bruno.locator('.gast-foto').evaluate((i) => i.complete && i.naturalWidth > 0), 'Foto des Gasts wird angezeigt');
+    await foto(bruno, '22-gaestebuch');
+    await bruno.locator('.gast-eintrag a.knopf').first().click();
+    await bruno.waitForSelector('text=Tipp von: Tante Rosmarie (Fest zum 60.)');
+    pruefe(true, 'Ort vom Fest ist in Brunos Orten, mit Absender');
+
+    for (const p of [admin, bruno, vreni, gast]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
   } catch (e) {
     fehler++;
     console.log('ABBRUCH:', e.message);

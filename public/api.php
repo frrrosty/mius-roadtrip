@@ -6,6 +6,7 @@ $lib = is_dir(__DIR__ . '/../lib') ? __DIR__ . '/../lib' : __DIR__ . '/lib';
 require $lib . '/bootstrap.php';
 require $lib . '/auth.php';
 require $lib . '/daten.php';
+require $lib . '/fest.php';
 
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
@@ -14,7 +15,7 @@ header('X-Frame-Options: DENY');
 $aktion = (string)($_GET['a'] ?? '');
 
 // Lesende Aktionen (GET). Alles andere verlangt POST.
-$get = ['foto' => 'a_foto', 'kalender' => 'a_kalender', 'export' => 'a_export', 'stand' => 'a_stand', 'einrichtung_status' => 'a_einrichtung_status'];
+$get = ['foto' => 'a_foto', 'kalender' => 'a_kalender', 'export' => 'a_export', 'stand' => 'a_stand', 'einrichtung_status' => 'a_einrichtung_status', 'fest_info' => 'a_fest_info'];
 $post = [
     'einrichten' => 'a_einrichten',
     'einladung_info' => 'a_einladung_info',
@@ -36,6 +37,10 @@ $post = [
     'eingang_neu' => 'a_eingang_neu',
     'eingang_erledigt' => 'a_eingang_erledigt',
     'foto_hochladen' => 'a_foto_hochladen',
+    'fest_eintrag' => 'a_fest_eintrag',
+    'fest_status' => 'a_fest_status',
+    'fest_einrichten' => 'a_fest_einrichten',
+    'fest_beenden' => 'a_fest_beenden',
 ];
 
 try {

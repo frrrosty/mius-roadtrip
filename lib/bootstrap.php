@@ -2,7 +2,7 @@
 // Gemeinsame Grundlagen: Konfiguration, Datenbank, Hilfsfunktionen.
 declare(strict_types=1);
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 date_default_timezone_set('Europe/Zurich');
 
 function cfg(?string $key = null) {
@@ -95,6 +95,12 @@ CREATE TABLE IF NOT EXISTS fenster (
   id TEXT PRIMARY KEY, titel TEXT NOT NULL, von TEXT NOT NULL, bis TEXT NOT NULL,
   notiz TEXT, erstellt_von TEXT, erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
 );
+CREATE TABLE IF NOT EXISTS einstellungen (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS gaeste (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, nachricht TEXT, ort_id TEXT, foto_id TEXT,
+  erstellt TEXT NOT NULL, geloescht TEXT
+);
+CREATE TABLE IF NOT EXISTS fest_log (ip TEXT NOT NULL, zeit INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS treffen (
   id TEXT PRIMARY KEY, titel TEXT NOT NULL, ort_name TEXT, lat REAL, lng REAL,
   von TEXT NOT NULL, bis TEXT, anreise TEXT, notiz TEXT, status TEXT NOT NULL,
@@ -182,4 +188,15 @@ function link_ok($v): ?string {
     $s = txt($v, 2000);
     if (!$s) return null;
     return preg_match('#^https?://#i', $s) ? $s : null;
+}
+
+function einstellung(string $k): ?string {
+    $st = db()->prepare('SELECT v FROM einstellungen WHERE k = ?');
+    $st->execute([$k]);
+    $v = $st->fetchColumn();
+    return $v === false ? null : $v;
+}
+
+function einstellung_setzen(string $k, ?string $v): void {
+    db()->prepare('INSERT INTO einstellungen (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v')->execute([$k, $v]);
 }

@@ -97,13 +97,14 @@ let senden = false;
 let karten = [];                         // offene Leaflet-Karten, werden beim Seitenwechsel entfernt
 let formularGeaendert = false;
 
-const liste = { ort: 'orte', tour: 'touren', fenster: 'fenster', treffen: 'treffen' };
+const liste = { ort: 'orte', tour: 'touren', fenster: 'fenster', treffen: 'treffen', gast: 'gaeste' };
 const aktiv = (arr) => (arr || []).filter((x) => !x.geloescht);
 const ortVon = (id) => S?.orte.find((o) => o.id === id);
 const personName = (id) => S?.personen.find((p) => p.id === id)?.name || 'jemand';
 
 function stelleSicher() {
-  if (!S) S = { orte: [], touren: [], fenster: [], treffen: [], eingang: [], personen: [], ferien: { eintraege: [] }, einstellungen: { km_pro_tag: 250 } };
+  if (S && !S.gaeste) S.gaeste = [];
+  if (!S) S = { orte: [], touren: [], fenster: [], treffen: [], eingang: [], gaeste: [], personen: [], ferien: { eintraege: [] }, einstellungen: { km_pro_tag: 250 } };
 }
 
 // ---------- Server ----------
@@ -160,7 +161,7 @@ function lokalAnwenden(job) {
       }
       return;
     }
-    const x = S[liste[job.d.art]].find((y) => y.id === job.d.id);
+    const x = (S[liste[job.d.art]] || []).find((y) => y.id === job.d.id);
     if (x) x.geloescht = job.a === 'loeschen' ? new Date().toISOString() : null;
   } else if (job.a === 'treffen_status') {
     const t = S.treffen.find((y) => y.id === job.d.id);
@@ -466,7 +467,7 @@ function zeichnen() {
     treffen: ansichtTreffen, 'treffen-detail': () => ansichtTreffenDetail(id), 'treffen-neu': () => formularTreffen(null, p), 'treffen-bearbeiten': () => formularTreffen(id, p),
     'frei-neu': () => formularFenster(null, p), 'frei-bearbeiten': () => formularFenster(id, p),
     eingang: ansichtEingang, mehr: ansichtMehr, teilen: ansichtTeilenEinrichten, kalender: ansichtKalender,
-    papierkorb: ansichtPapierkorb, zugaenge: () => ansichtZugaenge(), hilfe: ansichtHilfe, willkommen: ansichtWillkommen,
+    papierkorb: ansichtPapierkorb, gaestebuch: ansichtGaestebuch, fest: () => ansichtFest(), zugaenge: () => ansichtZugaenge(), hilfe: ansichtHilfe, willkommen: ansichtWillkommen,
   };
   (ansichten[teil] || ansichten.orte)();
 }
@@ -524,7 +525,9 @@ function ansichtOrte() {
     if (!gefiltert.length) inhalt = h('p', { class: 'leer' }, 'Kein Ort passt zum Filter.');
   }
 
-  seite('Orte', { tab: 'orte' }, umschalter, filter, inhalt,
+  const gaeste = aktiv(S.gaeste);
+  const banner = gaeste.length ? h('a', { class: 'fest-banner', href: '#/gaestebuch' }, `🎉 ${gaeste.length} ${gaeste.length === 1 ? 'Tipp' : 'Tipps'} und Wünsche vom Fest ›`) : null;
+  seite('Orte', { tab: 'orte' }, banner, umschalter, filter, inhalt,
     h('a', { class: 'knopf schwebend', href: '#/ort-neu' }, '＋ Ort merken'));
 
   if (ortFilter.ansicht === 'karte' && alle.length) {
@@ -1196,7 +1199,9 @@ function ansichtMehr() {
       link('#/kalender', '📅', 'Treffen im iPhone-Kalender', 'Alle Treffen automatisch im Kalender'),
       h('li', null, h('a', { class: 'zeile', href: `${API}?a=export&format=json`, download: true }, h('span', { class: 'zeile-icon' }, '💾'), h('span', { class: 'zeile-text' }, h('strong', null, 'Sicherung herunterladen'), h('small', null, 'Alle Daten als Datei')))),
       h('li', null, h('a', { class: 'zeile', href: `${API}?a=export&format=gpx`, download: true }, h('span', { class: 'zeile-icon' }, '🗺️'), h('span', { class: 'zeile-text' }, h('strong', null, 'Orte für Navi exportieren'), h('small', null, 'GPX-Datei für Navigations-Apps')))),
+      aktiv(S.gaeste).length ? link('#/gaestebuch', '🎉', 'Gästebuch vom Fest', `${aktiv(S.gaeste).length} Einträge`) : null,
       link('#/papierkorb', '🗑️', 'Papierkorb', 'Gelöschtes zurückholen'),
+      S.ich.rolle === 'admin' ? link('#/fest', '🔳', 'QR-Code fürs Fest', 'Gäste schenken Reisetipps ohne Anmeldung') : null,
       S.ich.rolle === 'admin' ? link('#/zugaenge', '🔑', 'Zugänge verwalten', 'Einladungen und Schlüssel') : null,
       link('#/hilfe', '❓', 'Hilfe')),
     h('button', { class: 'knopf gross leise', onclick: async () => {
@@ -1272,6 +1277,7 @@ function ansichtPapierkorb() {
     ...S.touren.filter((x) => x.geloescht).map((x) => ['tour', x, '🗺️']),
     ...S.treffen.filter((x) => x.geloescht).map((x) => ['treffen', x, '💞']),
     ...S.fenster.filter((x) => x.geloescht).map((x) => ['fenster', x, '🗓️']),
+    ...(S.gaeste || []).filter((x) => x.geloescht).map((x) => ['gast', { ...x, titel: `Gästebuch: ${x.name}` }, '🎉']),
   ].sort((a, b) => (b[1].geloescht || '').localeCompare(a[1].geloescht || ''));
   seite('Papierkorb', { zurueck: '#/mehr', tab: 'mehr' },
     eintraege.length ? h('ul', { class: 'liste' }, eintraege.map(([art, x, ic]) => h('li', { class: 'zeile' },
@@ -1321,6 +1327,88 @@ async function ansichtZugaenge(neu = null) {
     } }, 'Zugang erstellen'),
     ausgabe);
   if (neu) zeigeLink(neu.name, neu.token);
+}
+
+// ---------- Gästebuch und Fest ----------
+
+function ansichtGaestebuch() {
+  const eintraege = aktiv(S.gaeste);
+  seite('Gästebuch vom Fest', { zurueck: '#/orte', tab: 'orte' },
+    h('p', null, 'Tipps und Wünsche, die Gäste am Fest hinterlassen haben. Die Orte findest du auch in deiner Ortsliste.'),
+    eintraege.length ? h('ul', { class: 'liste' }, eintraege.map((g) => {
+      const o = g.ort_id ? ortVon(g.ort_id) : null;
+      return h('li', { class: 'gast-eintrag' },
+        h('div', { class: 'gast-kopf' }, h('strong', null, g.name), h('small', null, new Date(g.erstellt).toLocaleDateString('de-CH'))),
+        g.nachricht ? h('p', { class: 'gast-text' }, g.nachricht) : null,
+        g.foto_id ? h('img', { class: 'gast-foto', src: fotoUrl(g.foto_id), alt: `Foto von ${g.name}`, loading: 'lazy', onclick: () => grossesBild(fotoUrl(g.foto_id)) }) : null,
+        o && !o.geloescht ? h('a', { class: 'knopf', href: `#/ort/${o.id}` }, `${(KATEGORIEN[o.kategorie] || KATEGORIEN.sonstiges)[0]} ${o.titel} ›`) : null,
+        h('button', { class: 'knopf klein leise rot-text', onclick: () => loeschen('gast', g.id, `Eintrag von ${g.name}`) }, 'Löschen'));
+    })) : h('p', { class: 'leer' }, 'Noch keine Einträge.'));
+}
+
+function qrLaden() {
+  if (window.qrcode) return Promise.resolve();
+  return new Promise((res, rej) => { const sc = h('script', { src: 'vendor/qrcode/qrcode.js' }); sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+}
+
+async function qrBild(text, zelle = 8) {
+  await qrLaden();
+  const q = window.qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  return q.createDataURL(zelle, 2);
+}
+
+/** Legt eine Kopie der Karte direkt in den Body, damit beim Drucken nur sie erscheint (A5, eine Seite). */
+function druckVorbereiten() {
+  document.getElementById('druck')?.remove();
+  const k = $('#druckkarte').cloneNode(true);
+  k.id = 'druck';
+  document.body.appendChild(k);
+  window.addEventListener('afterprint', () => k.remove(), { once: true });
+}
+window.druckVorbereiten = druckVorbereiten;
+
+async function ansichtFest() {
+  seite('QR-Code fürs Fest', { zurueck: '#/mehr', tab: 'mehr' }, h('p', null, 'Wird geladen …'));
+  let st;
+  try { st = await api('fest_status'); } catch (e) { return seite('QR-Code fürs Fest', { zurueck: '#/mehr', tab: 'mehr' }, h('p', { class: 'meldung' }, e.message)); }
+  const reisender = S.personen.find((p) => p.rolle === 'reisender')?.name || 'Er';
+  const titel = h('input', { id: 'fest-titel', type: 'text', value: st.titel || `${reisender} wird 60!` });
+  const text = h('textarea', { id: 'fest-text', rows: 3 }, st.text || `${reisender} plant eine grosse Reise mit dem Marco Polo. Welcher Ort darf auf keinen Fall fehlen? Dein Tipp kommt direkt in seine Reise-App.`);
+  const bis = h('input', { id: 'fest-bis', type: 'date', value: st.bis || tagPlus(heute(), 21) });
+  const speichern = async (neu) => {
+    try { await api('fest_einrichten', { titel: titel.value, text: text.value, bis: bis.value, neu }); hinweis(neu ? 'Neuer Code erstellt. Alte Ausdrucke gelten nicht mehr.' : 'Gespeichert.'); ansichtFest(); } catch (e) { hinweis(e.message, 'fehler'); }
+  };
+  const teile = [
+    h('p', null, 'Gäste scannen den Code mit der Handykamera und schenken einen Reisetipp, ein paar Worte und auf Wunsch ein Foto. Ohne Anmeldung, nur bis zum Ablaufdatum.'),
+    h('label', { for: 'fest-titel' }, 'Titel'), titel,
+    h('label', { for: 'fest-text' }, 'Text für die Gäste'), text,
+    h('label', { for: 'fest-bis' }, 'Gültig bis und mit'), bis,
+    h('button', { class: 'knopf gross haupt', onclick: () => speichern(false) }, st.token ? 'Änderungen speichern' : 'QR-Code erstellen'),
+  ];
+  if (st.token) {
+    const url = `${basisUrl()}fest.html?k=${st.token}`;
+    const bild = await qrBild(url, 10);
+    teile.push(
+      h('div', { class: 'druckkarte', id: 'druckkarte' },
+        h('div', { class: 'druck-logo' }, '🎉🚐'),
+        h('h2', null, st.titel),
+        h('p', null, st.text || ''),
+        h('img', { class: 'qr', src: bild, alt: 'QR-Code zur Gästeseite', id: 'fest-qr' }),
+        h('p', { class: 'druck-hinweis' }, 'Handykamera auf den Code halten und Tipp schenken')),
+      h('div', { class: 'knopfspalte' },
+        h('button', { class: 'knopf gross haupt', onclick: () => { druckVorbereiten(); window.print(); } }, '🖨️ Karte drucken'),
+        h('a', { class: 'knopf gross', href: url, target: '_blank', rel: 'noopener' }, 'Gästeseite ansehen'),
+        h('a', { class: 'knopf gross', href: bild, download: 'fest-qr-code.gif' }, 'QR-Code als Bild speichern')),
+      h('code', { class: 'code' }, url), kopierKnopf(url, 'Link kopieren'),
+      h('button', { class: 'knopf gross leise', onclick: async () => { if (await frage('Neuen Code erstellen? Bereits gedruckte Karten funktionieren dann nicht mehr.', 'Neuen Code', 'Abbrechen', true)) speichern(true); } }, 'Neuen Code erstellen'),
+      h('button', { class: 'knopf gross leise rot-text', onclick: async () => {
+        if (!(await frage('Gästeseite sofort schliessen? Die Einträge bleiben erhalten.', 'Schliessen', 'Offen lassen', true))) return;
+        try { await api('fest_beenden'); hinweis('Gästeseite geschlossen.'); ansichtFest(); } catch (e) { hinweis(e.message, 'fehler'); }
+      } }, 'Gästeseite schliessen'));
+  }
+  seite('QR-Code fürs Fest', { zurueck: '#/mehr', tab: 'mehr' }, ...teile);
 }
 
 function ansichtHilfe() {

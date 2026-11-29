@@ -26,6 +26,7 @@ function a_stand(): void {
         'fenster' => $db->query('SELECT * FROM fenster ORDER BY von')->fetchAll(),
         'treffen' => $db->query('SELECT * FROM treffen ORDER BY von')->fetchAll(),
         'eingang' => $db->query('SELECT * FROM eingang WHERE erledigt IS NULL ORDER BY erstellt DESC')->fetchAll(),
+        'gaeste' => $db->query('SELECT * FROM gaeste ORDER BY erstellt DESC')->fetchAll(),
         'ferien' => require __DIR__ . '/ferien_tg.php',
         'einstellungen' => ['km_pro_tag' => (int)cfg('km_pro_tag'), 'app_name' => cfg('app_name'), 'helfer' => cfg('helfer'), 'helfer_telefon' => cfg('helfer_telefon'), 'heimat' => cfg('heimat')],
         'version' => APP_VERSION,
@@ -130,7 +131,7 @@ function upsert(string $tabelle, string $id, array $felder, array $nurNeu): bool
 }
 
 function tabelle_fuer(string $art): string {
-    $map = ['ort' => 'orte', 'tour' => 'touren', 'fenster' => 'fenster', 'treffen' => 'treffen', 'foto' => 'fotos'];
+    $map = ['ort' => 'orte', 'tour' => 'touren', 'fenster' => 'fenster', 'treffen' => 'treffen', 'foto' => 'fotos', 'gast' => 'gaeste'];
     if (!isset($map[$art])) fehler('Unbekannte Art.');
     return $map[$art];
 }
@@ -272,13 +273,17 @@ function a_foto_hochladen(): void {
     $id = $in['id'] ?? '';
     $ort = $in['ort_id'] ?? '';
     if (!ist_uuid($id) || !ist_uuid($ort)) fehler('Ungültige ID.');
-    $daten = (string)($in['bild'] ?? '');
+    foto_speichern($id, $ort, (string)($in['bild'] ?? ''));
+    antwort(['ok' => true]);
+}
+
+/** Speichert ein Bild verkleinert und ohne Metadaten (kein Standort im Bild). */
+function foto_speichern(string $id, string $ort, string $daten): void {
     if (!preg_match('#^data:image/(jpeg|png|webp);base64,#', $daten)) fehler('Das ist kein Bild.');
     $bin = base64_decode(substr($daten, strpos($daten, ',') + 1), true);
     if ($bin === false || strlen($bin) > 10 * 1024 * 1024) fehler('Das Bild ist zu gross.');
     $img = @imagecreatefromstring($bin);
     if (!$img) fehler('Das Bild konnte nicht gelesen werden.');
-    // Neu speichern: verkleinert, ohne Metadaten (kein Standort im Bild).
     $w = imagesx($img); $h = imagesy($img);
     $max = 1600;
     if (max($w, $h) > $max) {
@@ -294,7 +299,6 @@ function a_foto_hochladen(): void {
     $st = db()->prepare('SELECT id FROM fotos WHERE id = ?');
     $st->execute([$id]);
     if (!$st->fetch()) db()->prepare('INSERT INTO fotos (id, ort_id, erstellt) VALUES (?,?,?)')->execute([$id, $ort, jetzt()]);
-    antwort(['ok' => true]);
 }
 
 function a_foto(): void {
