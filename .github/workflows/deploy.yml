@@ -59,15 +59,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: produktion
+    env:
+      HAT_SECRETS: ${{ secrets.DEPLOY_HOST != '' && secrets.DEPLOY_KEY != '' }}
     steps:
+      - name: Secrets vorhanden?
+        if: env.HAT_SECRETS != 'true'
+        run: echo "::notice::DEPLOY-Secrets fehlen noch, darum wird nicht aufgespielt. Getestet wurde trotzdem."
       - uses: actions/checkout@v4
+        if: env.HAT_SECRETS == 'true'
       - name: SSH vorbereiten
+        if: env.HAT_SECRETS == 'true'
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "${{ secrets.DEPLOY_KEY }}" > ~/.ssh/deploy
           chmod 600 ~/.ssh/deploy
           printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
       - name: Hochladen
+        if: env.HAT_SECRETS == 'true'
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
           USER: ${{ secrets.DEPLOY_USER }}
@@ -79,6 +87,7 @@ jobs:
             -e "ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes" \
             ./ "$USER@$HOST:$ZIEL/"
       - name: Server prüfen
+        if: env.HAT_SECRETS == 'true'
         continue-on-error: true
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}

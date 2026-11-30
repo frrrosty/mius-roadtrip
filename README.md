@@ -1,6 +1,8 @@
-# Camper-Reiseplaner (Prototyp 0.2.0)
+# mius-roadtrip
 
-Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nach ihren freien Tagen abmachen. Konzept: [`ideen/camper-reiseplaner.md`](../../ideen/camper-reiseplaner.md).
+Reise-App für Marcel unter https://roadtrip.mius.ch, Version 0.2.0.
+
+Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nach ihren freien Tagen abmachen. Konzept und Entstehung: Idee «Camper-Reiseplaner» im Repo [frrrosty/mius-WebAppPlanmning](https://github.com/frrrosty/mius-WebAppPlanmning/blob/main/ideen/camper-reiseplaner.md).
 
 ## Was der Prototyp kann
 
@@ -63,9 +65,12 @@ Ordner auf dem Server (Beispiel), der Webordner zeigt auf `public/`:
 3. PHP 8.1 oder neuer für die Subdomain wählen.
 4. SSH-Zugang mit Schlüssel einrichten. Den **privaten** Schlüssel nie weitergeben, auch nicht an Claude.
 
-**Hochladen (vom eigenen Rechner)**
+**Aufspielen (automatisch)**
+
+Jeder Push auf `main` startet `.github/workflows/deploy.yml`: zuerst Syntaxprüfung und Ende-zu-Ende-Test, nur wenn alles besteht, Hochladen per rsync über SSH. Benötigte Secrets im Repo (Settings › Secrets and variables › Actions): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_KEY` (privater Teil eines eigenen Schlüssels nur für dieses Repo) und `DEPLOY_KNOWN_HOSTS` (Ausgabe von `ssh-keyscan <DEPLOY_HOST>`). Solange die Secrets fehlen, wird nur getestet. Von Hand auslösen: Actions › «Testen und aufspielen» › Run workflow.
+
+**Hochladen von Hand (Ausweichweg, vom eigenen Rechner)**
 ```bash
-cd prototypen/camper-reiseplaner
 cat > werkzeuge/deploy.env <<'X'
 ZIEL_HOST=ssh-host-des-anbieters
 ZIEL_USER=benutzer
