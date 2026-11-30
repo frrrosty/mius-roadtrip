@@ -37,7 +37,7 @@ function db(): PDO {
     static $pdo = null;
     if ($pdo) return $pdo;
     $dir = cfg('data_dir');
-    if (!is_dir($dir)) mkdir($dir, 0770, true);
+    if (!is_dir($dir)) mkdir($dir, 0700, true);
     if (!is_dir("$dir/fotos")) mkdir("$dir/fotos", 0770, true);
     if (!is_file("$dir/.htaccess")) file_put_contents("$dir/.htaccess", "Require all denied\n");
     $pdo = new PDO('sqlite:' . $dir . '/reiseplaner.sqlite');
@@ -199,4 +199,23 @@ function einstellung(string $k): ?string {
 
 function einstellung_setzen(string $k, ?string $v): void {
     db()->prepare('INSERT INTO einstellungen (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v')->execute([$k, $v]);
+}
+
+/**
+ * Sicherung der Datenbank: eine Datei pro Tag, die letzten 30 bleiben.
+ * Läuft automatisch beim ersten Aufruf des Tages (kein Cronjob nötig) und von Hand mit werkzeuge/sicherung.php.
+ */
+function sicherung_erstellen(bool $erzwingen = false): ?string {
+    $ziel = cfg('data_dir') . '/sicherungen';
+    if (!is_dir($ziel)) mkdir($ziel, 0700, true);
+    $datei = $ziel . '/reiseplaner-' . date('Y-m-d') . '.sqlite';
+    if (is_file($datei)) {
+        if (!$erzwingen) return null;
+        unlink($datei);
+    }
+    db()->exec('VACUUM INTO ' . db()->quote($datei));
+    $alle = glob("$ziel/reiseplaner-*.sqlite") ?: [];
+    sort($alle);
+    foreach (array_slice($alle, 0, max(0, count($alle) - 30)) as $alt) unlink($alt);
+    return $datei;
 }

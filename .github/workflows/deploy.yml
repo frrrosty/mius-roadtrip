@@ -1,24 +1,27 @@
-# Testen und auf Hostpoint aufspielen, bei jedem Push auf main (gleiches Muster wie mius-wissensmanagement).
-# Solange die Secrets fehlen, wird nur getestet.
+# Testen und auf Hostpoint aufspielen, bei jedem Push auf main.
+# Muster wie fotiziit, wichteln, lernwerkstatt: eigener Schlüssel, auf dem Server mit rrsync auf den Webordner beschränkt
+# (nur rsync, nur dorthin). Solange die Secrets fehlen, wird nur getestet.
 #
 # Umgebung «produktion» (Settings › Environments › produktion, Deployment branches: nur main):
 #   Secrets:
-#     SSH_HOST         gleicher Wert wie bei ShutterCall und MIUS, vermutlich ictschu1.ssh.cloud.hostpoint.ch
+#     SSH_HOST         ictschu1.ssh.cloud.hostpoint.ch
 #     SSH_USER         ictschu1
-#     SSH_PRIVATE_KEY  eigener Deploy-Schlüssel nur für Roadtrip (ganzer Inhalt mit BEGIN- und END-Zeile)
-#     SSH_KNOWN_HOSTS  geprüfter Fingerabdruck des Servers (Actions › Server-Schlüssel)
+#     SSH_PRIVATE_KEY  eigener Deploy-Schlüssel nur für Roadtrip (github-deploy-roadtrip)
+#     SSH_KNOWN_HOSTS  geprüfter Fingerabdruck des Servers (Actions › Server-Schlüssel, *** durch den Servernamen ersetzen)
 #     SETUP_TOKEN      Einrichtungscode für die Erste Einrichtung im Browser (mindestens 20 Zeichen)
 #   Variables (alle mit Standardwert, nur bei Bedarf setzen):
-#     WEB_ROOT         Webverzeichnis relativ zum Heimverzeichnis, Standard www/roadtrip.mius.ch
+#     WEB_ROOT         Webverzeichnis als absoluter Pfad, Standard /home/ictschu1/www/roadtrip.mius.ch
 #     APP_DOMAIN       Standard roadtrip.mius.ch (nie mehr ändern: daran hängen alle Passkeys)
 #     APP_NAME         Standard Roadtrip
 #     HELFER, HELFER_TELEFON   erscheinen in Fehlermeldungen und auf der Anmeldeseite
-#     PHP_BIN          Standard /usr/bin/php
+#
+# Zeile in ~/.ssh/authorized_keys auf dem Server:
+#   command="/usr/local/bin/python3 /home/ictschu1/bin/rrsync -absolute /home/ictschu1/www/roadtrip.mius.ch",restrict ssh-ed25519 AAAA… github-deploy-roadtrip
 #
 # Auf dem Server:
-#   ~/www/roadtrip.mius.ch/   Webverzeichnis (von Hostpoint vorgegeben): App, lib/, werkzeuge/, config.php
-#                             lib/, werkzeuge/ und config.php sind per .htaccess gesperrt
-#   ~/roadtrip-daten/         Datenbank, Fotos, Sicherungen: ausserhalb des Webs, wird nie überschrieben
+#   ~/www/roadtrip.mius.ch/   Webverzeichnis: App, lib/, werkzeuge/, config.php (per .htaccess gesperrt)
+#   ~/roadtrip-daten/         Datenbank, Fotos, tägliche Sicherungen. Legt die App selbst an, ausserhalb des Webs,
+#                             der Deploy kommt gar nicht dorthin.
 name: Testen und aufspielen
 
 on:
@@ -78,9 +81,8 @@ jobs:
     env:
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_USER: ${{ secrets.SSH_USER }}
-      WEB_ROOT: ${{ vars.WEB_ROOT || 'www/roadtrip.mius.ch' }}
+      WEB_ROOT: ${{ vars.WEB_ROOT || '/home/ictschu1/www/roadtrip.mius.ch' }}
       APP_DOMAIN: ${{ vars.APP_DOMAIN || 'roadtrip.mius.ch' }}
-      PHP_BIN: ${{ vars.PHP_BIN || '/usr/bin/php' }}
     steps:
       - name: Secrets vorhanden?
         id: pruefen
@@ -98,11 +100,13 @@ jobs:
           if [ -n "$fehlt" ]; then
             echo "::notice::Es fehlen noch Secrets in der Umgebung produktion:$fehlt. Getestet wurde, aufgespielt nicht."
             echo "aktiv=nein" >> "$GITHUB_OUTPUT"
-          else
-            [ ${#TOKEN} -ge 20 ] || { echo "::error::SETUP_TOKEN muss mindestens 20 Zeichen haben"; exit 1; }
-            case "$WEB_ROOT" in /*|*..*) echo "::error::WEB_ROOT relativ zum Heimverzeichnis angeben, z. B. www/roadtrip.mius.ch"; exit 1 ;; esac
-            echo "aktiv=ja" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          [ ${#TOKEN} -ge 20 ] || { echo "::error::SETUP_TOKEN muss mindestens 20 Zeichen haben"; exit 1; }
+          # rrsync -absolute: der Zielpfad muss absolut sein, sonst landet alles in einem Unterordner
+          case "$WEB_ROOT" in /*) ;; *) echo "::error::WEB_ROOT muss ein absoluter Pfad sein"; exit 1 ;; esac
+          case "$KNOWN" in *'***'*) echo "::error::SSH_KNOWN_HOSTS enthält *** statt des Servernamens"; exit 1 ;; esac
+          echo "aktiv=ja" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         if: steps.pruefen.outputs.aktiv == 'ja'
       - name: SSH vorbereiten
@@ -115,18 +119,7 @@ jobs:
           printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
           # Fester Fingerabdruck statt ssh-keyscan: sonst würde jeder Server akzeptiert, der sich als Hostpoint ausgibt
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
-          # Hostpoint verlangt hmac-sha2-512 (gleich wie bei FOTIZIIT, ShutterCall und MIUS)
-          echo "SSH_CMD=ssh -i $HOME/.ssh/deploy_key -o MACs=hmac-sha2-512 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
-      - name: Paket bauen
-        if: steps.pruefen.outputs.aktiv == 'ja'
-        run: bash werkzeuge/paket.sh paket
-      - name: Hochladen
-        if: steps.pruefen.outputs.aktiv == 'ja'
-        run: |
-          $SSH_CMD "$SSH_USER@$SSH_HOST" "mkdir -p '$WEB_ROOT' roadtrip-daten && chmod 700 roadtrip-daten"
-          # config.php ist ausgeschlossen und wird darum auch mit --delete nie gelöscht
-          rsync -rlptz --delete --exclude='config.php' -e "$SSH_CMD" paket/ "$SSH_USER@$SSH_HOST:$WEB_ROOT/"
-      - name: Konfiguration schreiben
+      - name: Paket mit Konfiguration bauen
         if: steps.pruefen.outputs.aktiv == 'ja'
         env:
           TOKEN: ${{ secrets.SETUP_TOKEN }}
@@ -134,6 +127,7 @@ jobs:
           HELFER: ${{ vars.HELFER || 'Samuel' }}
           HELFER_TELEFON: ${{ vars.HELFER_TELEFON || '' }}
         run: |
+          bash werkzeuge/paket.sh paket
           # Werte mit var_export einsetzen: kein Zeichen aus den Variablen kann den PHP-Code verändern
           php -r '
             $w = fn($k) => var_export((string)getenv($k), true);
@@ -150,16 +144,14 @@ jobs:
             echo "    \"cookie_secure\" => true,\n";
             echo "    \"link_aufloesen\" => true,\n";
             echo "];\n";
-          ' > config.php
-          php -l config.php
-          $SSH_CMD "$SSH_USER@$SSH_HOST" "umask 077 && cat > '$WEB_ROOT/config.php'" < config.php
-          rm -f config.php
-      - name: Server prüfen und Sicherung einplanen
+          ' > paket/config.php
+          php -l paket/config.php
+          chmod 600 paket/config.php
+      - name: Hochladen
         if: steps.pruefen.outputs.aktiv == 'ja'
         run: |
-          $SSH_CMD "$SSH_USER@$SSH_HOST" "cd '$WEB_ROOT' && '$PHP_BIN' werkzeuge/pruefen.php"
-          # Tägliche Sicherung um 03:17, ohne andere Cronjobs anzutasten
-          $SSH_CMD "$SSH_USER@$SSH_HOST" "(crontab -l 2>/dev/null | grep -v 'roadtrip-sicherung'; echo \"17 3 * * * $PHP_BIN \$HOME/$WEB_ROOT/werkzeuge/sicherung.php > /dev/null 2>&1 # roadtrip-sicherung\") | crontab - && crontab -l | grep roadtrip-sicherung"
+          rsync -rlptz --delete -e "ssh -i $HOME/.ssh/deploy_key -o MACs=hmac-sha2-512 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+            paket/ "$SSH_USER@$SSH_HOST:$WEB_ROOT/"
       - name: Läuft die App?
         if: steps.pruefen.outputs.aktiv == 'ja'
         run: |
@@ -169,6 +161,6 @@ jobs:
           done
           echo "::error::https://$APP_DOMAIN antwortet nicht wie erwartet (SSL aktiv? PHP 8.1 oder neuer gewählt?)"
           exit 1
-      - name: Schlüssel entfernen
+      - name: Aufräumen
         if: always()
-        run: rm -f ~/.ssh/deploy_key
+        run: rm -rf ~/.ssh/deploy_key paket

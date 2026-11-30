@@ -9,6 +9,7 @@ const TREFFEN_STATUS = ['vorgeschlagen', 'bestaetigt', 'erledigt', 'abgesagt'];
 function a_stand(): void {
     $u = braucht_user();
     $db = db();
+    try { sicherung_erstellen(); } catch (Throwable $e) { error_log('Reiseplaner Sicherung: ' . $e->getMessage()); }
     $orte = $db->query('SELECT * FROM orte ORDER BY erstellt DESC')->fetchAll();
     $fotos = $db->query('SELECT id, ort_id FROM fotos WHERE geloescht IS NULL ORDER BY erstellt')->fetchAll();
     $proOrt = [];

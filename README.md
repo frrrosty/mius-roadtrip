@@ -89,7 +89,7 @@ Actions › Server-Schlüssel › Run workflow. Im Protokoll den Block zwischen 
 
 **4. Erster Deploy**
 
-Actions › Testen und aufspielen › Run workflow. Der Ablauf testet, lädt hoch, schreibt `config.php`, legt `~/roadtrip-daten` an, prüft den Server, trägt die tägliche Sicherung als Cronjob ein und ruft am Schluss die App auf.
+Actions › Testen und aufspielen › Run workflow. Der Ablauf testet, lädt hoch, schreibt `config.php`, legt `~/roadtrip-daten` an, prüft den Server und ruft am Schluss die App auf.
 
 **5. Im Browser**
 1. https://roadtrip.mius.ch öffnen, «Erste Einrichtung» mit eigenem Namen und dem `SETUP_TOKEN`, eigenes Gerät als Schlüssel einrichten.
