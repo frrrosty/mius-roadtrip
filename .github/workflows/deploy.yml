@@ -20,11 +20,11 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Syntax prüfen
@@ -56,7 +56,7 @@ jobs:
 
   deploy:
     needs: test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: produktion
     env:
@@ -65,7 +65,7 @@ jobs:
       - name: Secrets vorhanden?
         if: env.HAT_SECRETS != 'true'
         run: echo "::notice::DEPLOY-Secrets fehlen noch, darum wird nicht aufgespielt. Getestet wurde trotzdem."
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: env.HAT_SECRETS == 'true'
       - name: SSH vorbereiten
         if: env.HAT_SECRETS == 'true'
