@@ -19,15 +19,15 @@ Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nac
 ## Aufbau
 
 ```
-public/          Webordner (Document Root)
+public/          Inhalt des Webordners (auf Hostpoint kommen lib/ und werkzeuge/ dazu, siehe werkzeuge/paket.sh)
   index.html, app.js, style.css, sw.js, manifest.webmanifest, treffpunkte.js, Icons
   api.php        einziger Server-Einstieg
   vendor/leaflet Kartenbibliothek (lokal, kein CDN)
-lib/             PHP-Logik, ausserhalb des Webordners
+lib/             PHP-Logik (auf dem Server per .htaccess gesperrt)
   webauthn/      lbuchs/WebAuthn 2.2.0 (MIT), unverändert
   ferien_tg.php  Thurgauer Ferien und Feiertage
-data/            SQLite-Datenbank und Fotos (wird automatisch angelegt, nicht im Repo)
-config.php       Einstellungen (nicht im Repo, Vorlage: config.example.php)
+data/            lokal: SQLite-Datenbank und Fotos (auf dem Server ~/roadtrip-daten, nicht im Repo)
+config.php       Einstellungen (nicht im Repo; auf dem Server schreibt sie der Deploy, Vorlage: config.example.php)
 tests/e2e.js     Ende-zu-Ende-Test mit Playwright
 ```
 
@@ -47,62 +47,58 @@ node tests/e2e.js http://localhost:8080
 
 Der Test spielt drei Personen mit simuliertem iPhone und virtuellem Passkey durch: Einrichtung, Einladungen, Orte mit Foto, Tour, Teilen per Kurzbefehl, freie Tage, Treffen vorschlagen und bestätigen, Kalender, Papierkorb, Offline, An- und Abmelden, Sicherheitsprüfungen, Export. Seit 0.2.0 kommt das Fest dazu (Gästeseite, Druckkarte, Ablauf, Gästebuch). Stand 2026-11-29: 69 von 69 Prüfungen bestanden. Die Testkonfiguration braucht `setup_key => 'test-einrichtung-123456'`.
 
-## Aufschalten auf roadtrip.mius.ch
+## Aufschalten auf roadtrip.mius.ch (Hostpoint)
 
-Ordner auf dem Server (Beispiel), der Webordner zeigt auf `public/`:
+Gleiches Muster wie `mius-wissensmanagement` (dort `docs/hosting-hostpoint.md`): kein Terminal nötig, alles im Hostpoint Control Panel und auf github.com. Was auf dem Server passieren muss (Dateien, Konfiguration, Datenordner, Cronjob für die Sicherung), erledigt der Ablauf `.github/workflows/deploy.yml`.
+
+Hostpoint-Konto: `ictschu1` (gleich wie FOTIZIIT, ShutterCall und MIUS). Der Server läuft unter FreeBSD.
 
 ```
-/home/<benutzer>/roadtrip/          ← ZIEL_PFAD
-  config.php    (nur auf dem Server)
-  data/         (Datenbank, Fotos, Sicherungen; nur auf dem Server)
-  lib/  werkzeuge/
-  public/       ← Document Root der Subdomain roadtrip.mius.ch
+/home/ictschu1/
+├── www/roadtrip.mius.ch/    Webverzeichnis (von Hostpoint vorgegeben): App-Dateien, dazu lib/, werkzeuge/, config.php
+│                            (per .htaccess gesperrt; config.php schreibt der Deploy aus den Secrets)
+└── roadtrip-daten/          Datenbank, Fotos, Sicherungen: ausserhalb des Webs, der Deploy rührt sie nie an
 ```
 
-**Beim Anbieter (einmalig)**
-1. Subdomain `roadtrip.mius.ch` anlegen, Document Root auf `…/roadtrip/public` setzen.
-2. HTTPS (Let's Encrypt) einschalten. Ohne HTTPS funktionieren Passkeys nicht.
-3. PHP 8.1 oder neuer für die Subdomain wählen.
-4. SSH-Zugang mit Schlüssel einrichten. Den **privaten** Schlüssel nie weitergeben, auch nicht an Claude.
+**1. Hostpoint Control Panel**
+1. Domain `roadtrip.mius.ch` anlegen. Am vorgeschlagenen Verzeichnis `www/roadtrip.mius.ch` nichts ändern.
+2. SSL (Let's Encrypt) aktivieren und PHP 8.3 oder höher wählen.
+3. Eigenen Deploy-Schlüssel erzeugen (PowerShell, eine Zeile):
+   ```
+   ssh-keygen -t ed25519 -C "github-deploy-roadtrip" -f $HOME\.ssh\roadtrip_deploy -N '""'
+   ```
+   Im Explorer `C:\Users\<du>\.ssh\` öffnen. Den Inhalt von `roadtrip_deploy.pub` (mit dem Editor öffnen) im Control Panel unter SSH-Schlüssel hinzufügen. `roadtrip_deploy` (ohne Endung) ist der private Teil für GitHub.
 
-**Aufspielen (automatisch, gleich wie WichtelTool und fotiziit.ch)**
+**2. GitHub, Umgebung `produktion`**
 
-Jeder Push auf `main` startet `.github/workflows/deploy.yml`: zuerst Syntaxprüfung und Ende-zu-Ende-Test, nur wenn alles besteht, Hochladen per rsync. Die Secrets liegen im Environment `produktion` (Settings › Environments): `HOSTPOINT_HOST`, `HOSTPOINT_USER`, `HOSTPOINT_SSH_KEY` (eigener privater Schlüssel nur für dieses Repo), `HOSTPOINT_KNOWN_HOSTS` (geprüfte known_hosts-Zeile des Servers) und `HOSTPOINT_ZIEL` (App-Ordner als absoluter Pfad mit `/` am Ende, eine Ebene über `public/`). Solange die Secrets fehlen, wird nur getestet.
+Settings › Environments › New environment `produktion`, unter «Deployment branches and tags» nur `main` zulassen. Dort unter Environment secrets:
 
-Auf dem Server ist der Schlüssel mit `rrsync` beschränkt: nur rsync, nur in den App-Ordner. Zeile in `~/.ssh/authorized_keys`:
-```
-command="rrsync /home/<konto>/www/roadtrip.mius.ch/",restrict ssh-ed25519 AAAA… github-actions mius-roadtrip
-```
-Darum kann dieser Schlüssel keine Befehle ausführen. Einrichten, Prüfen und Cronjob macht man mit dem eigenen, normalen SSH-Zugang.
+| Secret | Inhalt |
+|---|---|
+| `SSH_HOST` | gleicher Wert wie bei ShutterCall und MIUS, vermutlich `ictschu1.ssh.cloud.hostpoint.ch` |
+| `SSH_USER` | `ictschu1` |
+| `SSH_PRIVATE_KEY` | Inhalt von `roadtrip_deploy`, ganz, inklusive `-----BEGIN` und `-----END` |
+| `SSH_KNOWN_HOSTS` | kommt aus Schritt 3 |
+| `SETUP_TOKEN` | zufälliger Code mit mindestens 20 Zeichen aus dem Passwortmanager, für die Erste Einrichtung im Browser |
 
-**Hochladen von Hand (Ausweichweg, vom eigenen Rechner)**
-```bash
-cat > werkzeuge/deploy.env <<'X'
-ZIEL_HOST=ssh-host-des-anbieters
-ZIEL_USER=benutzer
-ZIEL_PFAD=/home/benutzer/roadtrip
-ZIEL_PORT=22
-X
-werkzeuge/deploy.sh          # zeigt zuerst einen Probelauf, dann Rückfrage
-```
-`config.php` und `data/` auf dem Server werden nie überschrieben. Für spätere Updates genügt wieder `werkzeuge/deploy.sh`.
+Variables (nur nötig, wenn der Standard nicht passt): `WEB_ROOT` (Standard `www/roadtrip.mius.ch`), `APP_DOMAIN` (Standard `roadtrip.mius.ch`, nie mehr ändern), `APP_NAME` (Standard `Roadtrip`), `HELFER` (Standard `Samuel`), `HELFER_TELEFON`, `PHP_BIN` (Standard `/usr/bin/php`).
 
-**Auf dem Server (einmalig, per SSH)**
-```bash
-cd ~/roadtrip
-bash werkzeuge/neue-config.sh roadtrip.mius.ch "Samuel" "079 …"   # gibt den Einrichtungsschlüssel aus
-php werkzeuge/pruefen.php                                          # alles «OK»?
-crontab -e   # Zeile ergänzen:  0 3 * * *  php /home/benutzer/roadtrip/werkzeuge/sicherung.php
-```
-In `config.php` noch `app_name` anpassen (z. B. «Roadtrip»). **`rp_id` danach nie mehr ändern**, sonst sind alle Passkeys ungültig.
+**3. Server-Schlüssel bestätigen**
 
-**Im Browser**
-1. https://roadtrip.mius.ch öffnen, «Erste Einrichtung» mit eigenem Namen und Einrichtungsschlüssel, eigenes iPhone als Schlüssel einrichten.
-2. «Mehr › Zugänge verwalten»: Zugang «Marcel» (Reisender) und Zugang für seine Frau (Partnerin) anlegen. Die Einladungslinks erst bei der Übergabe verwenden.
-3. Selbst durchspielen: Ort merken, Foto, Tour, Treffen, Kurzbefehl, Kalender.
-4. «Mehr › QR-Code fürs Fest»: Code erstellen, Karte drucken, mit einem fremden Handy testen.
+Actions › Server-Schlüssel › Run workflow. Im Protokoll den Block zwischen den Linien kopieren und als Secret `SSH_KNOWN_HOSTS` speichern.
 
-Falls die Seite nach dem Hochladen eine Umleitungsschleife zeigt: In `public/.htaccess` die zwei Zeilen unter «Immer HTTPS» entfernen (manche Anbieter leiten selbst um). Falls der Kurzbefehl «Schlüssel stimmt nicht» meldet, obwohl er stimmt: Der Anbieter reicht den Authorization-Kopf nicht weiter. Dann bitte melden, es gibt eine Ausweichlösung.
+**4. Erster Deploy**
+
+Actions › Testen und aufspielen › Run workflow. Der Ablauf testet, lädt hoch, schreibt `config.php`, legt `~/roadtrip-daten` an, prüft den Server, trägt die tägliche Sicherung als Cronjob ein und ruft am Schluss die App auf.
+
+**5. Im Browser**
+1. https://roadtrip.mius.ch öffnen, «Erste Einrichtung» mit eigenem Namen und dem `SETUP_TOKEN`, eigenes Gerät als Schlüssel einrichten.
+2. «Mehr › Zugänge verwalten»: Testzugänge zum Ausprobieren anlegen. Die echten Zugänge für Marcel und seine Frau erst nach dem Testen.
+3. «Mehr › QR-Code fürs Fest»: Code erstellen, Karte drucken, mit einem fremden Handy testen.
+
+**Nach dem Testen frisch starten:** Im Control Panel (Dateimanager) den Ordner `roadtrip-daten` umbenennen, zum Beispiel in `roadtrip-daten-test`. Beim nächsten Aufruf entsteht eine leere Datenbank, und die Erste Einrichtung erscheint wieder. In den Passwörtern der eigenen Geräte die alten Passkeys für roadtrip.mius.ch löschen.
+
+**Wenn etwas nicht geht:** Umleitungsschleife nach dem ersten Deploy: in `public/.htaccess` die zwei Zeilen unter «Immer HTTPS» entfernen und pushen. «Schlüssel stimmt nicht» beim iOS-Kurzbefehl, obwohl er stimmt: Hostpoint reicht den Authorization-Kopf nicht weiter, dann melden.
 
 ## Fahrplan bis zum Fest am 12. Dezember
 

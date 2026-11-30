@@ -22,10 +22,10 @@ Options -Indexes
   </FilesMatch>
 </IfModule>
 
-# Falls lib/, data/ oder config.php doch im Webordner liegen: sperren
-<FilesMatch "^(config\.php|config\.example\.php|.*\.sqlite.*)$">
+# Auf Hostpoint liegen lib/, werkzeuge/ und config.php im Webordner: sperren (die Daten liegen ausserhalb)
+<FilesMatch "^(config\.php|config\.example\.php|.*\.sqlite.*|.*\.md|.*\.sh)$">
   Require all denied
 </FilesMatch>
-RedirectMatch 403 ^.*/(lib|data)/.*$
+RedirectMatch 403 ^.*/(lib|data|werkzeuge)/.*$
 
 AddType application/manifest+json .webmanifest

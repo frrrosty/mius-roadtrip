@@ -11,9 +11,10 @@ Roadtrip: Reise-App für Marcel (Camper-Reise mit dem Marco Polo), Geschenk zum 
 
 ## Aufbau
 
-- `public/` ist der Webordner (Document Root). `lib/`, `werkzeuge/`, `config.php` und `data/` liegen darüber und sind nicht öffentlich.
-- `config.php` und `data/` gibt es nur auf dem Server. Nie einchecken, nie überschreiben.
-- `rp_id` in der Server-Konfiguration nie ändern: Daran hängen alle Passkeys.
+- Auf Hostpoint ist das Webverzeichnis fest `~/www/roadtrip.mius.ch/`. Dorthin kommen der Inhalt von `public/` sowie `lib/` und `werkzeuge/` (gebaut von `werkzeuge/paket.sh`, gesperrt per `.htaccess`). Die Daten liegen in `~/roadtrip-daten/`, ausserhalb des Webs.
+- `config.php` schreibt der Deploy aus den Secrets der Umgebung `produktion`. Die Daten auf dem Server fasst der Deploy nie an. Nie Zugangsdaten oder Schlüssel einchecken.
+- Hosting-Muster wie in `frrrosty/mius-wissensmanagement` (`docs/hosting-hostpoint.md`): Konto `ictschu1`, Server unter FreeBSD, SSH mit `-o MACs=hmac-sha2-512`, eigener Deploy-Schlüssel pro Projekt, Secrets nur in der Umgebung `produktion` (nur `main`).
+- `APP_DOMAIN` (wird zu `rp_id`) nie ändern: Daran hängen alle Passkeys.
 
 ## Ablauf
 

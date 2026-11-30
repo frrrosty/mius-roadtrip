@@ -2,6 +2,7 @@
 // Prüft, ob der Server alles hat, was die App braucht. Aufruf auf dem Server: php werkzeuge/pruefen.php
 // Achtung: Die PHP-Version auf der Kommandozeile kann bei Shared Hosting von der des Webservers abweichen.
 declare(strict_types=1);
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
 
 $root = dirname(__DIR__);
 $ok = true;
@@ -20,7 +21,7 @@ if (is_file("$root/config.php")) {
     $dir = $c['data_dir'] ?? "$root/data";
     if (!is_dir($dir)) @mkdir($dir, 0770, true);
     $zeile(is_dir($dir) && is_writable($dir), "Datenordner beschreibbar ($dir)");
-    $web = realpath("$root/public") ?: '';
+    $web = realpath(is_dir("$root/public") ? "$root/public" : $root) ?: '';
     $zeile(!str_starts_with(realpath($dir) ?: $dir, $web), 'Datenordner liegt ausserhalb des Webordners');
 }
 echo $ok ? "\nAlles bereit.\n" : "\nBitte die markierten Punkte beheben.\n";

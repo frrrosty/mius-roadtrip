@@ -1,0 +1,28 @@
+# Hilfs-Workflow, nur von Hand startbar: zeigt den Schlüssel des Hostpoint-Servers für das Secret SSH_KNOWN_HOSTS.
+# Ablauf: Actions › Server-Schlüssel › Run workflow, die Zeilen zwischen den Linien kopieren und als SSH_KNOWN_HOSTS
+# in der Umgebung produktion speichern. Gleich wie bei mius-wissensmanagement.
+name: Server-Schlüssel
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keyscan:
+    runs-on: ubuntu-24.04
+    environment: produktion
+    steps:
+      - name: Schlüssel abfragen
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+        run: |
+          test -n "$SSH_HOST" || { echo "Secret SSH_HOST fehlt" >&2; exit 1; }
+          ssh-keyscan -t ed25519,rsa "$SSH_HOST" 2>/dev/null > known_hosts
+          echo "== Für das Secret SSH_KNOWN_HOSTS (alles zwischen den Linien kopieren)"
+          echo "----------"
+          cat known_hosts
+          echo "----------"
+          echo "== Fingerabdrücke zum Vergleichen"
+          ssh-keygen -lf known_hosts
