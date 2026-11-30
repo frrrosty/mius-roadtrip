@@ -161,6 +161,20 @@ jobs:
           done
           echo "::error::https://$APP_DOMAIN antwortet nicht wie erwartet (SSL aktiv? PHP 8.1 oder neuer gewählt?)"
           exit 1
+      - name: Ist alles Geheime von aussen gesperrt?
+        if: steps.pruefen.outputs.aktiv == 'ja'
+        run: |
+          fehler=0
+          for pfad in config.php config.example.php lib/bootstrap.php lib/auth.php lib/webauthn/WebAuthn.php werkzeuge/pruefen.php werkzeuge/sicherung.php; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://$APP_DOMAIN/$pfad")
+            case "$code" in 403|404) echo "gesperrt ($code): $pfad" ;; *) echo "::error::$pfad ist erreichbar (HTTP $code)"; fehler=1 ;; esac
+          done
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://$APP_DOMAIN/api.php?a=stand")
+          [ "$code" = 401 ] && echo "Daten nur mit Anmeldung (401)" || { echo "::error::api.php?a=stand liefert $code statt 401"; fehler=1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://$APP_DOMAIN/")
+          case "$code" in 301|302|307|308) echo "http leitet auf https um ($code)" ;; *) echo "::warning::http leitet nicht auf https um ($code)" ;; esac
+          curl -sI "https://$APP_DOMAIN/" | grep -qi '^content-security-policy' && echo "Sicherheitskopfzeilen aktiv" || echo "::warning::Content-Security-Policy fehlt (mod_headers?)"
+          exit $fehler
       - name: Aufräumen
         if: always()
         run: rm -rf ~/.ssh/deploy_key paket
