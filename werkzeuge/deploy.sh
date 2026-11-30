@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 source werkzeuge/deploy.env
 : "${ZIEL_HOST:?}" "${ZIEL_USER:?}" "${ZIEL_PFAD:?}"
 ZIEL_PORT="${ZIEL_PORT:-22}"
-SSH="ssh -p $ZIEL_PORT"
+SSH="ssh -p $ZIEL_PORT -o MACs=hmac-sha2-512"
 ZIEL="$ZIEL_USER@$ZIEL_HOST:$ZIEL_PFAD"
 
 php -l lib/bootstrap.php >/dev/null && node --check public/app.js || { echo "Syntaxfehler, Abbruch."; exit 1; }

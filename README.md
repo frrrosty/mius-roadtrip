@@ -65,9 +65,15 @@ Ordner auf dem Server (Beispiel), der Webordner zeigt auf `public/`:
 3. PHP 8.1 oder neuer für die Subdomain wählen.
 4. SSH-Zugang mit Schlüssel einrichten. Den **privaten** Schlüssel nie weitergeben, auch nicht an Claude.
 
-**Aufspielen (automatisch)**
+**Aufspielen (automatisch, gleich wie WichtelTool und fotiziit.ch)**
 
-Jeder Push auf `main` startet `.github/workflows/deploy.yml`: zuerst Syntaxprüfung und Ende-zu-Ende-Test, nur wenn alles besteht, Hochladen per rsync über SSH. Benötigte Secrets im Repo (Settings › Secrets and variables › Actions): `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_KEY` (privater Teil eines eigenen Schlüssels nur für dieses Repo) und `DEPLOY_KNOWN_HOSTS` (Ausgabe von `ssh-keyscan <DEPLOY_HOST>`). Solange die Secrets fehlen, wird nur getestet. Von Hand auslösen: Actions › «Testen und aufspielen» › Run workflow.
+Jeder Push auf `main` startet `.github/workflows/deploy.yml`: zuerst Syntaxprüfung und Ende-zu-Ende-Test, nur wenn alles besteht, Hochladen per rsync. Die Secrets liegen im Environment `produktion` (Settings › Environments): `HOSTPOINT_HOST`, `HOSTPOINT_USER`, `HOSTPOINT_SSH_KEY` (eigener privater Schlüssel nur für dieses Repo), `HOSTPOINT_KNOWN_HOSTS` (geprüfte known_hosts-Zeile des Servers) und `HOSTPOINT_ZIEL` (App-Ordner als absoluter Pfad mit `/` am Ende, eine Ebene über `public/`). Solange die Secrets fehlen, wird nur getestet.
+
+Auf dem Server ist der Schlüssel mit `rrsync` beschränkt: nur rsync, nur in den App-Ordner. Zeile in `~/.ssh/authorized_keys`:
+```
+command="rrsync /home/<konto>/www/roadtrip.mius.ch/",restrict ssh-ed25519 AAAA… github-actions mius-roadtrip
+```
+Darum kann dieser Schlüssel keine Befehle ausführen. Einrichten, Prüfen und Cronjob macht man mit dem eigenen, normalen SSH-Zugang.
 
 **Hochladen von Hand (Ausweichweg, vom eigenen Rechner)**
 ```bash

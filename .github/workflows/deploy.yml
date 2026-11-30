@@ -1,18 +1,23 @@
-# Bei jedem Push auf main: zuerst alle Tests, dann per SSH zu Hostpoint hochladen.
-# config.php und data/ auf dem Server werden nie überschrieben.
+# Bei jedem Push auf main: zuerst alle Tests, dann per rsync zu Hostpoint (gleich wie WichtelTool und fotiziit.ch).
+# config.php und data/ auf dem Server werden nie überschrieben oder gelöscht.
 #
-# Benötigte Secrets (Settings › Secrets and variables › Actions):
-#   DEPLOY_HOST         SSH-Server von Hostpoint
-#   DEPLOY_USER         Hostpoint-Benutzername
-#   DEPLOY_PATH         App-Ordner auf dem Server (eine Ebene über public/)
-#   DEPLOY_KEY          privater Deploy-Schlüssel (nur für dieses Repo erzeugt)
-#   DEPLOY_KNOWN_HOSTS  Ausgabe von: ssh-keyscan <DEPLOY_HOST>
+# Secrets im Environment «produktion» (Settings › Environments › produktion):
+#   HOSTPOINT_HOST          SSH-Server von Hostpoint
+#   HOSTPOINT_USER          Hostpoint-Konto
+#   HOSTPOINT_SSH_KEY       eigener privater Schlüssel nur für dieses Repo
+#   HOSTPOINT_KNOWN_HOSTS   geprüfte known_hosts-Zeile des Servers
+#   HOSTPOINT_ZIEL          App-Ordner als absoluter Pfad mit / am Ende, z. B. /home/<konto>/www/roadtrip.mius.ch/
+#                           (eine Ebene über public/)
+# Auf dem Server ist der Schlüssel mit rrsync auf HOSTPOINT_ZIEL beschränkt: nur rsync, nur dorthin.
 name: Testen und aufspielen
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy
@@ -60,40 +65,48 @@ jobs:
     timeout-minutes: 10
     environment: produktion
     env:
-      HAT_SECRETS: ${{ secrets.DEPLOY_HOST != '' && secrets.DEPLOY_KEY != '' }}
+      HOST: ${{ secrets.HOSTPOINT_HOST }}
     steps:
       - name: Secrets vorhanden?
-        if: env.HAT_SECRETS != 'true'
-        run: echo "::notice::DEPLOY-Secrets fehlen noch, darum wird nicht aufgespielt. Getestet wurde trotzdem."
+        id: pruefen
+        run: |
+          if [ -z "$HOST" ]; then
+            echo "::notice::Keine Hostpoint-Secrets hinterlegt, Aufspielen wird übersprungen. Getestet wurde trotzdem."
+            echo "aktiv=nein" >> "$GITHUB_OUTPUT"
+          else
+            echo "aktiv=ja" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v5
-        if: env.HAT_SECRETS == 'true'
-      - name: SSH vorbereiten
-        if: env.HAT_SECRETS == 'true'
+        if: steps.pruefen.outputs.aktiv == 'ja'
+      - name: SSH-Schlüssel einrichten
+        if: steps.pruefen.outputs.aktiv == 'ja'
+        env:
+          SSH_KEY: ${{ secrets.HOSTPOINT_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.HOSTPOINT_KNOWN_HOSTS }}
+          ZIEL: ${{ secrets.HOSTPOINT_ZIEL }}
         run: |
+          # Absoluter Pfad: rrsync auf dem Server liest einen relativen Pfad (auch ~/...) als
+          # Unterordner des Zielordners. Der Deploy wäre grün, die Seite aber unverändert.
+          case "$ZIEL" in
+            /*/) ;;
+            *) echo "HOSTPOINT_ZIEL muss ein absoluter Pfad mit / am Ende sein" >&2; exit 1 ;;
+          esac
+          test -n "$KNOWN_HOSTS" || { echo "Secret HOSTPOINT_KNOWN_HOSTS fehlt" >&2; exit 1; }
           install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.DEPLOY_KEY }}" > ~/.ssh/deploy
-          chmod 600 ~/.ssh/deploy
-          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # Fester Fingerabdruck statt ssh-keyscan: Sonst würde jeder Server akzeptiert,
+          # der sich unterwegs als Hostpoint ausgibt.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
       - name: Hochladen
-        if: env.HAT_SECRETS == 'true'
-        env:
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          USER: ${{ secrets.DEPLOY_USER }}
-          ZIEL: ${{ secrets.DEPLOY_PATH }}
+        if: steps.pruefen.outputs.aktiv == 'ja'
         run: |
-          rsync -rlptz --delete \
-            --exclude config.php --exclude 'data/' --exclude 'tests/' --exclude '.git*' \
-            --exclude 'werkzeuge/deploy.env' --exclude 'node_modules/' \
-            -e "ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes" \
-            ./ "$USER@$HOST:$ZIEL/"
-      - name: Server prüfen
-        if: env.HAT_SECRETS == 'true'
-        continue-on-error: true
-        env:
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          USER: ${{ secrets.DEPLOY_USER }}
-          ZIEL: ${{ secrets.DEPLOY_PATH }}
-        run: ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "$USER@$HOST" "cd '$ZIEL' && php werkzeuge/pruefen.php"
-      - name: Aufräumen
+          # Nur App-Dateien. Ausgeschlossenes (config.php, data/) wird auch mit --delete nicht angetastet.
+          rsync -rlptvz --delete -e "ssh -o StrictHostKeyChecking=yes -o MACs=hmac-sha2-512" \
+            --exclude='config.php' --exclude='data/' --exclude='tests/' --exclude='.git*' \
+            --exclude='werkzeuge/deploy.env' --exclude='node_modules/' --exclude='CLAUDE.md' \
+            ./ "${{ secrets.HOSTPOINT_USER }}@$HOST:${{ secrets.HOSTPOINT_ZIEL }}"
+      - name: Schlüssel entfernen
         if: always()
-        run: rm -f ~/.ssh/deploy
+        run: rm -f ~/.ssh/id_ed25519
