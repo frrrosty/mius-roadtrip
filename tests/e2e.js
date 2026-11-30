@@ -191,7 +191,8 @@ async function ortMerken(page, titel, suche, kategorie) {
     await marcel.locator('.stopp').nth(1).locator('input[type=date]').dispatchEvent('change');
     // Reihenfolge ändern und zurück
     await marcel.locator('.stopp').nth(1).getByRole('button', { name: 'Nach oben' }).click();
-    pruefe((await marcel.locator('.stopp-name').first().textContent()).includes('Les Baux'), 'Stopps lassen sich verschieben');
+    pruefe(await marcel.waitForFunction(() => document.querySelector('.stopp-name')?.textContent.includes('Les Baux'), null, { timeout: 5000 }).then(() => true, () => false), 'Stopps lassen sich verschieben');
+    await marcel.waitForTimeout(100);
     await marcel.locator('.stopp').nth(1).getByRole('button', { name: 'Nach oben' }).click();
     await warteSync(marcel);
     await foto(marcel, '07-tour');
@@ -453,7 +454,7 @@ async function ortMerken(page, titel, suche, kategorie) {
     await marcel.click('.fest-banner');
     await marcel.waitForSelector('.gast-eintrag');
     pruefe(await marcel.locator('.gast-eintrag').count() === 2, 'Gästebuch zeigt beide Einträge');
-    pruefe(await marcel.locator('.gast-foto').evaluate((i) => i.complete && i.naturalWidth > 0), 'Foto des Gasts wird angezeigt');
+    pruefe(await marcel.waitForFunction(() => { const i = document.querySelector('.gast-foto'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).then(() => true, () => false), 'Foto des Gasts wird angezeigt');
     await foto(marcel, '22-gaestebuch');
     await marcel.locator('.gast-eintrag a.knopf').first().click();
     await marcel.waitForSelector('text=Tipp von: Tante Rosmarie (Fest zum 60.)');

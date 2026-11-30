@@ -451,6 +451,9 @@ function seite(titel, opt, ...inhalt) {
       location.hash = opt.zurueck;
     } }, '‹ Zurück') : null,
     h('h1', null, titel));
+  // Zuerst das aktive Eingabefeld verlassen: Sein «change» speichert dann noch, bevor die Seite neu aufgebaut wird.
+  // Sonst baut der Speichervorgang die Seite mitten im Wechsel neu auf, und der Wechsel bricht ab.
+  if (document.activeElement && main.contains(document.activeElement)) document.activeElement.blur();
   main.replaceChildren(kopf, h('div', { class: 'inhalt' }, ...inhalt));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('aktiv', t.dataset.tab === opt?.tab));
   window.scrollTo(0, 0);
@@ -819,7 +822,7 @@ function ansichtTour(id) {
   if (!t || t.geloescht) return seite('Tour', { zurueck: '#/touren', tab: 'touren' }, h('p', null, 'Diese Tour gibt es nicht mehr.'));
   const d = tourDaten(t);
   const kmTag = S.einstellungen?.km_pro_tag || 250;
-  const speichern = () => { aendern('speichern', { art: 'tour', daten: d }); zeichnen(); };
+  const speichern = () => { aendern('speichern', { art: 'tour', daten: d }); setTimeout(() => { if (location.hash.startsWith(`#/tour/${t.id}`)) zeichnen(); }, 0); };
 
   const titel = h('input', { type: 'text', value: d.titel, 'aria-label': 'Name der Tour', class: 'titel-eingabe', onchange: (e) => { d.titel = e.target.value.trim() || 'Tour'; speichern(); } });
 
