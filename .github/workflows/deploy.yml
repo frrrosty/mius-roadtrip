@@ -1,0 +1,90 @@
+# Bei jedem Push auf main: zuerst alle Tests, dann per SSH zu Hostpoint hochladen.
+# config.php und data/ auf dem Server werden nie überschrieben.
+#
+# Benötigte Secrets (Settings › Secrets and variables › Actions):
+#   DEPLOY_HOST         SSH-Server von Hostpoint
+#   DEPLOY_USER         Hostpoint-Benutzername
+#   DEPLOY_PATH         App-Ordner auf dem Server (eine Ebene über public/)
+#   DEPLOY_KEY          privater Deploy-Schlüssel (nur für dieses Repo erzeugt)
+#   DEPLOY_KNOWN_HOSTS  Ausgabe von: ssh-keyscan <DEPLOY_HOST>
+name: Testen und aufspielen
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax prüfen
+        run: |
+          for f in lib/*.php public/*.php werkzeuge/*.php; do php -l "$f"; done
+          node --check public/app.js
+          node --check public/fest.js
+      - name: Playwright installieren
+        working-directory: tests
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Ende-zu-Ende-Test
+        run: |
+          mkdir -p "$RUNNER_TEMP/rp-data"
+          cat > "$RUNNER_TEMP/test-config.php" <<PHP
+          <?php return ['app_name'=>'Reiseplaner','rp_id'=>'localhost','setup_key'=>'test-einrichtung-123456','helfer'=>'Samuel','helfer_telefon'=>'079 000 00 00','data_dir'=>'$RUNNER_TEMP/rp-data','cookie_secure'=>false,'link_aufloesen'=>false];
+          PHP
+          RP_CONFIG="$RUNNER_TEMP/test-config.php" php -S localhost:8080 -t public > "$RUNNER_TEMP/php.log" 2>&1 &
+          sleep 1
+          NODE_PATH=tests/node_modules node tests/e2e.js http://localhost:8080
+      - name: Screenshots bei Fehler
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-ergebnisse
+          path: tests/ergebnisse/
+          retention-days: 7
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: produktion
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH vorbereiten
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_KEY }}" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Hochladen
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          ZIEL: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          rsync -rlptz --delete \
+            --exclude config.php --exclude 'data/' --exclude 'tests/' --exclude '.git*' \
+            --exclude 'werkzeuge/deploy.env' --exclude 'node_modules/' \
+            -e "ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes" \
+            ./ "$USER@$HOST:$ZIEL/"
+      - name: Server prüfen
+        continue-on-error: true
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          ZIEL: ${{ secrets.DEPLOY_PATH }}
+        run: ssh -i ~/.ssh/deploy -o StrictHostKeyChecking=yes "$USER@$HOST" "cd '$ZIEL' && php werkzeuge/pruefen.php"
+      - name: Aufräumen
+        if: always()
+        run: rm -f ~/.ssh/deploy

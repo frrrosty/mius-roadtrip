@@ -1,5 +1,5 @@
 config.php
 data/
-tests/node_modules/
 tests/ergebnisse/
+tests/node_modules/
 werkzeuge/deploy.env
