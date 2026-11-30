@@ -19,7 +19,7 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
         run: |
           test -n "$SSH_HOST" || { echo "Secret SSH_HOST fehlt" >&2; exit 1; }
-          ssh-keyscan -t ed25519,rsa "$SSH_HOST" 2>/dev/null > known_hosts
+          ssh-keyscan -4 -t ed25519,rsa "$SSH_HOST" 2>/dev/null > known_hosts
           echo "== Für das Secret SSH_KNOWN_HOSTS (alles zwischen den Linien kopieren)"
           echo "----------"
           cat known_hosts

@@ -150,7 +150,7 @@ jobs:
       - name: Hochladen
         if: steps.pruefen.outputs.aktiv == 'ja'
         run: |
-          rsync -rlptz --delete -e "ssh -i $HOME/.ssh/deploy_key -o MACs=hmac-sha2-512 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
+          rsync -rlptz --delete -e "ssh -i $HOME/.ssh/deploy_key -o MACs=hmac-sha2-512 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o AddressFamily=inet" \
             paket/ "$SSH_USER@$SSH_HOST:$WEB_ROOT/"
       - name: Läuft die App?
         if: steps.pruefen.outputs.aktiv == 'ja'
