@@ -5,6 +5,8 @@ declare(strict_types=1);
 const KATEGORIEN = ['schoen', 'historisch', 'natur', 'stadt', 'baden', 'wandern', 'essen', 'stellplatz', 'service', 'sonstiges'];
 const ORT_STATUS = ['idee', 'geplant', 'besucht'];
 const TREFFEN_STATUS = ['vorgeschlagen', 'bestaetigt', 'erledigt', 'abgesagt'];
+const AUSGABEN_KATEGORIEN = ['diesel', 'maut', 'stellplatz', 'essen', 'einkauf', 'faehre', 'service', 'sonstiges'];
+const WAEHRUNGEN = ['CHF', 'EUR', 'GBP', 'NOK', 'SEK', 'DKK', 'CZK', 'HUF', 'PLN'];
 
 function a_stand(): void {
     $u = braucht_user();
@@ -16,6 +18,12 @@ function a_stand(): void {
     foreach ($fotos as $f) $proOrt[$f['ort_id']][] = $f['id'];
     foreach ($orte as &$o) $o['fotos'] = $proOrt[$o['id']] ?? [];
     unset($o);
+    $tagebuch = $db->query('SELECT * FROM tagebuch ORDER BY datum DESC, erstellt DESC')->fetchAll();
+    foreach ($tagebuch as &$e) $e['fotos'] = $proOrt[$e['id']] ?? [];
+    unset($e);
+    $checklisten = $db->query('SELECT * FROM checklisten ORDER BY erstellt')->fetchAll();
+    foreach ($checklisten as &$c) $c['punkte'] = json_decode($c['punkte'], true) ?: [];
+    unset($c);
     $touren = $db->query('SELECT * FROM touren ORDER BY erstellt')->fetchAll();
     foreach ($touren as &$t) $t['stopps'] = json_decode($t['stopps'], true) ?: [];
     unset($t);
@@ -28,6 +36,9 @@ function a_stand(): void {
         'treffen' => $db->query('SELECT * FROM treffen ORDER BY von')->fetchAll(),
         'eingang' => $db->query('SELECT * FROM eingang WHERE erledigt IS NULL ORDER BY erstellt DESC')->fetchAll(),
         'gaeste' => $db->query('SELECT * FROM gaeste ORDER BY erstellt DESC')->fetchAll(),
+        'ausgaben' => $db->query('SELECT * FROM ausgaben ORDER BY datum DESC, erstellt DESC')->fetchAll(),
+        'checklisten' => $checklisten,
+        'tagebuch' => $tagebuch,
         'ferien' => require __DIR__ . '/ferien_tg.php',
         'einstellungen' => ['km_pro_tag' => (int)cfg('km_pro_tag'), 'app_name' => cfg('app_name'), 'helfer' => cfg('helfer'), 'helfer_telefon' => cfg('helfer_telefon'), 'heimat' => cfg('heimat')],
         'version' => APP_VERSION,
@@ -97,15 +108,54 @@ function a_speichern(): void {
                 'anreise' => txt($d['anreise'] ?? '', 2000),
                 'notiz' => txt($d['notiz'] ?? '', 5000),
             ];
-            $neu = upsert('treffen', $id, $felder, ['status' => 'vorgeschlagen', 'vorgeschlagen_von' => $u['id']]);
-            if (!$neu) {
-                // Wer ein bestätigtes Treffen ändert, schlägt es neu vor: die andere Person muss nochmals bestätigen.
-                $st = db()->prepare('SELECT status FROM treffen WHERE id = ?');
-                $st->execute([$id]);
-                if (($st->fetchColumn()) === 'bestaetigt' && !empty($d['geaendert_inhalt'])) {
+            $st = db()->prepare('SELECT * FROM treffen WHERE id = ?');
+            $st->execute([$id]);
+            $vorher = $st->fetch();
+            upsert('treffen', $id, $felder, ['status' => 'vorgeschlagen', 'vorgeschlagen_von' => $u['id']]);
+            if ($vorher) {
+                // Wer Datum oder Ort ändert, schlägt das Treffen neu vor: Bestätigen muss dann die andere Person.
+                // Der Server vergleicht selbst, statt sich auf eine Angabe des Handys zu verlassen.
+                $anders = $vorher['von'] !== $felder['von'] || $vorher['bis'] !== $felder['bis']
+                    || (string)$vorher['lat'] !== (string)$felder['lat'] || (string)$vorher['lng'] !== (string)$felder['lng'];
+                if ($anders && in_array($vorher['status'], ['vorgeschlagen', 'bestaetigt'], true)) {
                     db()->prepare("UPDATE treffen SET status = 'vorgeschlagen', vorgeschlagen_von = ?, bestaetigt_von = NULL WHERE id = ?")->execute([$u['id'], $id]);
                 }
             }
+            break;
+        case 'ausgabe':
+            $datum = datum($d['datum'] ?? null);
+            $betrag = zahl($d['betrag'] ?? null, 0, 1000000);
+            if (!$datum) fehler('Bitte ein Datum wählen.');
+            if ($betrag === null || $betrag <= 0) fehler('Bitte einen Betrag eingeben.');
+            upsert('ausgaben', $id, [
+                'datum' => $datum, 'betrag' => round($betrag, 2),
+                'waehrung' => in_array($d['waehrung'] ?? '', WAEHRUNGEN, true) ? $d['waehrung'] : 'EUR',
+                'kategorie' => in_array($d['kategorie'] ?? '', AUSGABEN_KATEGORIEN, true) ? $d['kategorie'] : 'sonstiges',
+                'notiz' => txt($d['notiz'] ?? '', 500),
+            ], ['erstellt_von' => $u['id']]);
+            break;
+        case 'checkliste':
+            $titel = txt($d['titel'] ?? '', 120);
+            if (!$titel) fehler('Bitte einen Namen für die Liste eingeben.');
+            $punkte = [];
+            foreach (array_slice(is_array($d['punkte'] ?? null) ? $d['punkte'] : [], 0, 200) as $pkt) {
+                if (!is_array($pkt)) continue;
+                $text = txt($pkt['text'] ?? '', 200);
+                if (!$text) continue;
+                $punkte[] = ['text' => $text, 'erledigt' => !empty($pkt['erledigt'])];
+            }
+            upsert('checklisten', $id, ['titel' => $titel, 'punkte' => json_encode($punkte, JSON_UNESCAPED_UNICODE)], []);
+            break;
+        case 'tagebuch':
+            $datum = datum($d['datum'] ?? null);
+            if (!$datum) fehler('Bitte ein Datum wählen.');
+            $text = txt($d['text'] ?? '', 20000);
+            $titel = txt($d['titel'] ?? '', 200);
+            if (!$text && !$titel) fehler('Bitte etwas schreiben.');
+            upsert('tagebuch', $id, [
+                'datum' => $datum, 'titel' => $titel, 'text' => $text,
+                'ort_id' => ist_uuid($d['ort_id'] ?? null) ? $d['ort_id'] : null,
+            ], ['erstellt_von' => $u['id']]);
             break;
         default:
             fehler('Unbekannte Art.');
@@ -132,7 +182,7 @@ function upsert(string $tabelle, string $id, array $felder, array $nurNeu): bool
 }
 
 function tabelle_fuer(string $art): string {
-    $map = ['ort' => 'orte', 'tour' => 'touren', 'fenster' => 'fenster', 'treffen' => 'treffen', 'foto' => 'fotos', 'gast' => 'gaeste'];
+    $map = ['ort' => 'orte', 'tour' => 'touren', 'fenster' => 'fenster', 'treffen' => 'treffen', 'foto' => 'fotos', 'gast' => 'gaeste', 'ausgabe' => 'ausgaben', 'checkliste' => 'checklisten', 'tagebuch' => 'tagebuch'];
     if (!isset($map[$art])) fehler('Unbekannte Art.');
     return $map[$art];
 }
@@ -280,9 +330,18 @@ function a_foto_hochladen(): void {
 
 /** Speichert ein Bild verkleinert und ohne Metadaten (kein Standort im Bild). */
 function foto_speichern(string $id, string $ort, string $daten): void {
+    // Gleiche ID schon vorhanden: Das Handy hat nur nochmals gesendet. Nichts überschreiben.
+    $st = db()->prepare('SELECT id FROM fotos WHERE id = ?');
+    $st->execute([$id]);
+    if ($st->fetch()) return;
     if (!preg_match('#^data:image/(jpeg|png|webp);base64,#', $daten)) fehler('Das ist kein Bild.');
     $bin = base64_decode(substr($daten, strpos($daten, ',') + 1), true);
     if ($bin === false || strlen($bin) > 10 * 1024 * 1024) fehler('Das Bild ist zu gross.');
+    // Erst die Masse prüfen: Ein kleines Bild mit riesigen Abmessungen würde beim Entpacken den Speicher sprengen
+    $info = @getimagesizefromstring($bin);
+    if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) fehler('Das Bild konnte nicht gelesen werden.');
+    // Die App verkleinert selbst auf höchstens 1600 Pixel; mehr braucht der Server nicht anzunehmen
+    if ($info[0] < 1 || $info[1] < 1 || $info[0] > 2048 || $info[1] > 2048) fehler('Das Bild ist zu gross.');
     $img = @imagecreatefromstring($bin);
     if (!$img) fehler('Das Bild konnte nicht gelesen werden.');
     $w = imagesx($img); $h = imagesy($img);
@@ -309,7 +368,7 @@ function a_foto(): void {
     $pfad = cfg('data_dir') . "/fotos/$id.jpg";
     if (!is_file($pfad)) fehler('Foto nicht gefunden.', 404);
     header('Content-Type: image/jpeg');
-    header('Cache-Control: private, max-age=31536000, immutable');
+    header('Cache-Control: private, max-age=604800');
     header('Content-Length: ' . filesize($pfad));
     readfile($pfad);
     exit;
@@ -318,7 +377,7 @@ function a_foto(): void {
 // ---------- Kalender-Abo (für den iPhone-Kalender) ----------
 
 function ics_text(?string $s): string {
-    return str_replace(["\\", ";", ",", "\r\n", "\n"], ["\\\\", "\\;", "\\,", "\\n", "\\n"], (string)$s);
+    return str_replace(["\\", ";", ",", "\r\n", "\n", "\r"], ["\\\\", "\\;", "\\,", "\\n", "\\n", "\\n"], (string)$s);
 }
 
 function a_kalender(): void {
@@ -382,6 +441,10 @@ function a_export(): void {
         'touren' => db()->query('SELECT * FROM touren WHERE geloescht IS NULL')->fetchAll(),
         'fenster' => db()->query('SELECT * FROM fenster WHERE geloescht IS NULL')->fetchAll(),
         'treffen' => db()->query('SELECT * FROM treffen WHERE geloescht IS NULL')->fetchAll(),
+        'ausgaben' => db()->query('SELECT * FROM ausgaben WHERE geloescht IS NULL ORDER BY datum')->fetchAll(),
+        'checklisten' => db()->query('SELECT * FROM checklisten WHERE geloescht IS NULL')->fetchAll(),
+        'tagebuch' => db()->query('SELECT * FROM tagebuch WHERE geloescht IS NULL ORDER BY datum')->fetchAll(),
+        'gaestebuch' => db()->query('SELECT name, nachricht, ort_id, erstellt FROM gaeste WHERE geloescht IS NULL')->fetchAll(),
     ];
     header('Content-Type: application/json; charset=utf-8');
     header("Content-Disposition: attachment; filename=\"reiseplaner-sicherung-$datum.json\"");

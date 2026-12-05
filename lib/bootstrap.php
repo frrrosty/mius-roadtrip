@@ -2,8 +2,11 @@
 // Gemeinsame Grundlagen: Konfiguration, Datenbank, Hilfsfunktionen.
 declare(strict_types=1);
 
-const APP_VERSION = '0.2.1';
+const APP_VERSION = '0.3.0';
 date_default_timezone_set('Europe/Zurich');
+// Fehler nie an den Browser ausgeben (Serverpfade), nur ins Protokoll
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
 
 function cfg(?string $key = null) {
     static $cfg = null;
@@ -101,6 +104,18 @@ CREATE TABLE IF NOT EXISTS gaeste (
   erstellt TEXT NOT NULL, geloescht TEXT
 );
 CREATE TABLE IF NOT EXISTS fest_log (ip TEXT NOT NULL, zeit INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS ausgaben (
+  id TEXT PRIMARY KEY, datum TEXT NOT NULL, betrag REAL NOT NULL, waehrung TEXT NOT NULL,
+  kategorie TEXT NOT NULL, notiz TEXT, erstellt_von TEXT, erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
+);
+CREATE TABLE IF NOT EXISTS checklisten (
+  id TEXT PRIMARY KEY, titel TEXT NOT NULL, punkte TEXT NOT NULL DEFAULT '[]',
+  erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
+);
+CREATE TABLE IF NOT EXISTS tagebuch (
+  id TEXT PRIMARY KEY, datum TEXT NOT NULL, titel TEXT, text TEXT, ort_id TEXT,
+  erstellt_von TEXT, erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
+);
 CREATE TABLE IF NOT EXISTS treffen (
   id TEXT PRIMARY KEY, titel TEXT NOT NULL, ort_name TEXT, lat REAL, lng REAL,
   von TEXT NOT NULL, bis TEXT, anreise TEXT, notiz TEXT, status TEXT NOT NULL,
@@ -144,11 +159,12 @@ function fehler(string $text, int $code = 400): never {
     antwort(['fehler' => $text], $code);
 }
 
-function eingabe(): array {
+function eingabe(int $maxBytes = 12 * 1024 * 1024): array {
     static $in = null;
     if ($in !== null) return $in;
+    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > $maxBytes) fehler('Die Daten sind zu gross.', 413);
     $raw = file_get_contents('php://input') ?: '';
-    if (strlen($raw) > 12 * 1024 * 1024) fehler('Die Daten sind zu gross.', 413);
+    if (strlen($raw) > $maxBytes) fehler('Die Daten sind zu gross.', 413);
     $ct = $_SERVER['CONTENT_TYPE'] ?? '';
     if (str_contains($ct, 'application/json')) {
         $in = json_decode($raw, true);
@@ -165,6 +181,7 @@ function txt($v, int $max = 2000): ?string {
     if (!is_scalar($v)) return null;
     $s = (string)$v;
     if (!mb_check_encoding($s, 'UTF-8')) $s = mb_convert_encoding($s, 'UTF-8', 'UTF-8');
+    $s = str_replace(["\r\n", "\r"], "\n", $s);
     $s = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $s) ?? '';
     $s = trim($s);
     if (mb_strlen($s) > $max) $s = mb_substr($s, 0, $max);
@@ -218,4 +235,15 @@ function sicherung_erstellen(bool $erzwingen = false): ?string {
     sort($alle);
     foreach (array_slice($alle, 0, max(0, count($alle) - 30)) as $alt) unlink($alt);
     return $datei;
+}
+
+/** Einfache Mengenbegrenzung pro IP-Adresse (gehasht), z. B. für unangemeldete Anfragen. */
+function begrenzen(string $art, int $max, int $sekunden): void {
+    db()->exec('CREATE TABLE IF NOT EXISTS anfragen_log (art TEXT NOT NULL, ip TEXT NOT NULL, zeit INTEGER NOT NULL)');
+    $ip = hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . '|' . $art);
+    db()->prepare('DELETE FROM anfragen_log WHERE zeit < ?')->execute([time() - 86400]);
+    $st = db()->prepare('SELECT COUNT(*) FROM anfragen_log WHERE art = ? AND ip = ? AND zeit > ?');
+    $st->execute([$art, $ip, time() - $sekunden]);
+    if ((int)$st->fetchColumn() >= $max) fehler('Zu viele Versuche. Bitte in ein paar Minuten nochmals.', 429);
+    db()->prepare('INSERT INTO anfragen_log (art, ip, zeit) VALUES (?,?,?)')->execute([$art, $ip, time()]);
 }

@@ -2,7 +2,8 @@
 // Einziger Einstiegspunkt für alle Anfragen der App.
 declare(strict_types=1);
 
-$lib = is_dir(__DIR__ . '/../lib') ? __DIR__ . '/../lib' : __DIR__ . '/lib';
+// Auf dem Server liegt lib/ im Webordner (gesperrt), bei der Entwicklung daneben
+$lib = is_dir(__DIR__ . '/lib') ? __DIR__ . '/lib' : __DIR__ . '/../lib';
 require $lib . '/bootstrap.php';
 require $lib . '/auth.php';
 require $lib . '/daten.php';
@@ -38,6 +39,11 @@ $post = [
     'eingang_erledigt' => 'a_eingang_erledigt',
     'foto_hochladen' => 'a_foto_hochladen',
     'fest_eintrag' => 'a_fest_eintrag',
+    'einladung_eigen' => 'a_einladung_eigen',
+    'meine_geraete' => 'a_meine_geraete',
+    'geraet_entfernen' => 'a_geraet_entfernen',
+    'ueberall_abmelden' => 'a_ueberall_abmelden',
+    'zugang_aendern' => 'a_zugang_aendern',
     'fest_status' => 'a_fest_status',
     'fest_einrichten' => 'a_fest_einrichten',
     'fest_beenden' => 'a_fest_beenden',

@@ -212,3 +212,30 @@ body.fest { padding-bottom: 40px; }
   #druck .qr { width: 80mm; height: 80mm; max-width: none; margin: 4mm auto; }
   #druck .druck-hinweis { font-size: 13pt; margin-top: 2mm; }
 }
+
+/* 0.3.0: Wetter, Ausgaben, Checklisten, Tagebuch, Länder, Zahlen */
+.wetter { margin: 12px 0; }
+.wetter-tage { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 6px; }
+.wetter-tag { background: var(--weiss); border-radius: 12px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.wetter-tag small { color: var(--text-leise); font-size: 0.8rem; }
+.wetter-icon { font-size: 1.6rem; }
+.wetter-tag .regen { color: #1f5fa8; }
+.osm-zeile { display: flex; align-items: center; gap: 8px; background: var(--weiss); border-radius: 12px; padding: 8px 10px; }
+.betrag-eingabe { font-size: 1.6rem !important; font-weight: 700; }
+.waehrung { max-width: 110px; }
+.checkliste .punkt-zeile { display: flex; align-items: center; gap: 8px; background: var(--weiss); border-radius: 12px; padding: 4px 8px 4px 12px; }
+.haken { display: flex; align-items: center; gap: 12px; flex: 1; margin: 0; font-weight: 400; min-height: 52px; cursor: pointer; }
+.haken input { width: 28px; height: 28px; accent-color: var(--petrol); flex-shrink: 0; }
+.punkt-zeile.erledigt .haken span { text-decoration: line-through; color: var(--text-leise); }
+.tagebuch-zeile .mini { width: 56px; height: 56px; object-fit: cover; border-radius: 10px; flex-shrink: 0; }
+.tagebuch-text { font-size: 1.05rem; line-height: 1.55; }
+details.land { background: var(--weiss); border-radius: 12px; padding: 0 14px; margin: 8px 0; }
+details.land dl { margin: 0 0 12px; }
+details.land dt { font-weight: 700; margin-top: 8px; }
+details.land dd { margin: 2px 0 0; }
+details.land ul { margin: 4px 0; padding-left: 20px; }
+.kennzahlen { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+.kennzahl { background: var(--weiss); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; }
+.kennzahl strong { font-size: 1.6rem; color: var(--petrol-dunkel); }
+.kennzahl span { color: var(--text-leise); font-size: 0.9rem; }
+.qr.klein-qr { width: 180px; image-rendering: pixelated; display: block; margin: 10px auto 0; }

@@ -15,12 +15,17 @@ function fest_pruefen(string $k): array {
 }
 
 function a_fest_info(): void {
-    antwort(fest_pruefen((string)($_GET['k'] ?? '')));
+    begrenzen('fest_info', 120, 600);
+    $k = $_GET['k'] ?? '';
+    antwort(fest_pruefen(is_string($k) ? $k : ''));
 }
 
 function a_fest_eintrag(): void {
-    $in = eingabe();
-    fest_pruefen((string)($in['k'] ?? ''));
+    // Kleinere Obergrenze als in der App: Die Gästeseite verkleinert Fotos vorher auf 1600 Pixel
+    $in = eingabe(3 * 1024 * 1024);
+    fest_pruefen(is_string($in['k'] ?? null) ? $in['k'] : '');
+    // Jeder Versuch zählt, auch fehlgeschlagene, und zwar vor der teuren Bildverarbeitung
+    begrenzen('fest_eintrag', 40, 600);
     // Mengenbegrenzung: am Fest teilen sich viele Gäste dasselbe WLAN, darum grosszügig
     $ip = hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . 'fest');
     db()->prepare('DELETE FROM fest_log WHERE zeit < ?')->execute([time() - 3600]);

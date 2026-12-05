@@ -16,13 +16,17 @@ Options -Indexes
   Header always set X-Content-Type-Options "nosniff"
   Header always set Referrer-Policy "same-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
-  Header always set Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org https://tile.openstreetmap.org; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+  Header always set Content-Security-Policy "default-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://api.open-meteo.com https://overpass-api.de; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   <FilesMatch "sw\.js$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
 </IfModule>
 
 # Auf Hostpoint liegen lib/, werkzeuge/ und config.php im Webordner: sperren (die Daten liegen ausserhalb)
+# Versteckte Dateien (z. B. Temporärdateien von rsync wie .config.php.XXXXXX) nie ausliefern
+<FilesMatch "^\.">
+  Require all denied
+</FilesMatch>
 <FilesMatch "^(config\.php|config\.example\.php|.*\.sqlite.*|.*\.md|.*\.sh)$">
   Require all denied
 </FilesMatch>

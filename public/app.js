@@ -78,6 +78,7 @@ function zahlenNormalisieren(st) {
     x.lat = x.lat === null || x.lat === '' || x.lat === undefined ? null : +x.lat;
     x.lng = x.lng === null || x.lng === '' || x.lng === undefined ? null : +x.lng;
   }
+  for (const a of st.ausgaben || []) a.betrag = +a.betrag;
   return st;
 }
 
@@ -97,14 +98,14 @@ let senden = false;
 let karten = [];                         // offene Leaflet-Karten, werden beim Seitenwechsel entfernt
 let formularGeaendert = false;
 
-const liste = { ort: 'orte', tour: 'touren', fenster: 'fenster', treffen: 'treffen', gast: 'gaeste' };
+const liste = { ort: 'orte', tour: 'touren', fenster: 'fenster', treffen: 'treffen', gast: 'gaeste', ausgabe: 'ausgaben', checkliste: 'checklisten', tagebuch: 'tagebuch' };
 const aktiv = (arr) => (arr || []).filter((x) => !x.geloescht);
 const ortVon = (id) => S?.orte.find((o) => o.id === id);
 const personName = (id) => S?.personen.find((p) => p.id === id)?.name || 'jemand';
 
 function stelleSicher() {
-  if (S && !S.gaeste) S.gaeste = [];
-  if (!S) S = { orte: [], touren: [], fenster: [], treffen: [], eingang: [], gaeste: [], personen: [], ferien: { eintraege: [] }, einstellungen: { km_pro_tag: 250 } };
+  if (S) for (const k of ['gaeste', 'ausgaben', 'checklisten', 'tagebuch']) if (!S[k]) S[k] = [];
+  if (!S) S = { orte: [], touren: [], fenster: [], treffen: [], eingang: [], gaeste: [], ausgaben: [], checklisten: [], tagebuch: [], personen: [], ferien: { eintraege: [] }, einstellungen: { km_pro_tag: 250 } };
 }
 
 // ---------- Server ----------
@@ -136,6 +137,10 @@ async function standHolen() {
   if (r.status === 401) return 'abgemeldet';
   if (!r.ok) return 'offline';
   const neu = await r.json();
+  // Gehören wartende Änderungen einer anderen Person (anderes Konto auf diesem Gerät)? Dann nicht unter fremdem Namen senden.
+  const von = laden('warteschlange_von', null);
+  if (von && von !== neu.ich?.id && warteschlange.length) { warteschlange = []; sichern('warteschlange', []); }
+  sichern('warteschlange_von', neu.ich?.id || null);
   S = zahlenNormalisieren(neu);
   // Noch nicht gesendete Änderungen wieder darüberlegen, damit nichts verschwindet
   for (const job of warteschlange) lokalAnwenden(job);
@@ -151,12 +156,12 @@ function lokalAnwenden(job) {
     const alt = i >= 0 ? l[i] : {};
     const neu = { ...alt, ...job.d.daten };
     if (job.d.art === 'treffen' && i < 0) { neu.status = 'vorgeschlagen'; neu.vorgeschlagen_von = S.ich?.id; }
-    if (job.d.art === 'ort' && !neu.fotos) neu.fotos = [];
+    if (['ort', 'tagebuch'].includes(job.d.art) && !neu.fotos) neu.fotos = [];
     if (i >= 0) l[i] = neu; else l.unshift(neu);
   } else if (job.a === 'loeschen' || job.a === 'wiederherstellen') {
     if (job.d.art === 'foto') {
       // Fotos stecken bei den Orten
-      for (const o of S.orte) {
+      for (const o of [...S.orte, ...S.tagebuch]) {
         if (job.a === 'loeschen') o.fotos = (o.fotos || []).filter((f) => f !== job.d.id);
       }
       return;
@@ -171,7 +176,7 @@ function lokalAnwenden(job) {
   } else if (job.a === 'eingang_neu') {
     if (!S.eingang.find((e) => e.id === job.d.id)) S.eingang.unshift({ id: job.d.id, text: job.d.text, titel: job.d.text, erstellt: new Date().toISOString(), user_id: S.ich?.id, lokal: true });
   } else if (job.a === 'foto_hochladen') {
-    const o = S.orte.find((y) => y.id === job.d.ort_id);
+    const o = S.orte.find((y) => y.id === job.d.ort_id) || S.tagebuch.find((y) => y.id === job.d.ort_id);
     if (o && !(o.fotos || []).includes(job.d.id)) o.fotos = [...(o.fotos || []), job.d.id];
   }
 }
@@ -470,6 +475,10 @@ function zeichnen() {
     treffen: ansichtTreffen, 'treffen-detail': () => ansichtTreffenDetail(id), 'treffen-neu': () => formularTreffen(null, p), 'treffen-bearbeiten': () => formularTreffen(id, p),
     'frei-neu': () => formularFenster(null, p), 'frei-bearbeiten': () => formularFenster(id, p),
     eingang: ansichtEingang, mehr: ansichtMehr, teilen: ansichtTeilenEinrichten, kalender: ansichtKalender,
+    ausgaben: ansichtAusgaben, 'ausgabe-neu': () => formularAusgabe(null), ausgabe: () => formularAusgabe(id),
+    checklisten: ansichtChecklisten, checkliste: () => ansichtCheckliste(id),
+    tagebuch: () => (id ? ansichtTagebuchEintrag(id) : ansichtTagebuch()), 'tagebuch-neu': () => formularTagebuch(null), 'tagebuch-bearbeiten': () => formularTagebuch(id),
+    laender: ansichtLaender, statistik: ansichtStatistik, geraete: () => ansichtGeraete(),
     papierkorb: ansichtPapierkorb, gaestebuch: ansichtGaestebuch, fest: () => ansichtFest(), zugaenge: () => ansichtZugaenge(), hilfe: ansichtHilfe, willkommen: ansichtWillkommen,
   };
   (ansichten[teil] || ansichten.orte)();
@@ -493,7 +502,8 @@ function karte(el, opt = {}) {
 
 function markerIcon(o) {
   const [ic] = KATEGORIEN[o.kategorie] || KATEGORIEN.sonstiges;
-  return L.divIcon({ className: '', html: `<div class="marker marker-${o.status || 'idee'}">${ic}</div>`, iconSize: [36, 36], iconAnchor: [18, 18] });
+  const status = ORT_STATUS[o.status] ? o.status : 'idee'; // nur bekannte Werte ins HTML der Karte
+  return L.divIcon({ className: '', html: `<div class="marker marker-${status}">${ic}</div>`, iconSize: [36, 36], iconAnchor: [18, 18] });
 }
 
 // ---------- Orte ----------
@@ -574,6 +584,8 @@ function ansichtOrt(id) {
     o.quelle ? h('p', { class: 'klein' }, `Tipp von: ${o.quelle}`) : null,
     fotoGalerie(o),
     fahrLinks(o),
+    wetterKarte(o),
+    naeheKnopf(o),
     touren.length ? h('p', { class: 'klein' }, `In Tour: ${touren.map((t) => t.titel).join(', ')}`) : null,
     h('div', { class: 'knopfspalte' },
       o.status !== 'besucht' ? h('button', { class: 'knopf gross haupt', onclick: () => { aendern('speichern', { art: 'ort', daten: { ...ortDaten(o), status: 'besucht' } }); hinweis('Als besucht markiert.'); zeichnen(); } }, '✓ Hier war ich') : null,
@@ -1123,6 +1135,7 @@ function ansichtTreffenDetail(id) {
     t.anreise ? h('div', null, h('h2', null, 'Anreise'), h('p', { class: 'notiz' }, t.anreise)) : null,
     t.notiz ? h('p', { class: 'notiz' }, t.notiz) : null,
     verbindungLinks(t),
+    hatKoord(t) && (t.bis || t.von) >= heute() ? wetterKarte(t, t.von < heute() ? heute() : t.von, Math.min(7, tageZwischen(t.von, t.bis || t.von) + 1)) : null,
     fahrLinks(t),
     h('div', { class: 'knopfspalte' },
       t.status === 'vorgeschlagen' && (!ichHabVorgeschlagen || S.ich.rolle === 'admin') ? h('button', { class: 'knopf gross haupt', onclick: () => status('bestaetigt', 'Bestätigt. Freut euch!') }, '✓ Passt, bestätigen') : null,
@@ -1144,7 +1157,7 @@ function ansichtTreffenDetail(id) {
 }
 
 function icsTeilen(t) {
-  const z = (s) => String(s || '').replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n');
+  const z = (s) => String(s || '').replace(/[\\;,]/g, (c) => '\\' + c).replace(/\r\n|\r|\n/g, '\\n');
   const ende = tagPlus(t.bis || t.von, 1).replace(/-/g, '');
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Reiseplaner//DE', 'BEGIN:VEVENT', `UID:${t.id}@reiseplaner`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')}`, `DTSTART;VALUE=DATE:${t.von.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${ende}`,
@@ -1198,6 +1211,12 @@ function ansichtMehr() {
   seite('Mehr', { tab: 'mehr' },
     h('p', { class: 'gross-text' }, `Hallo ${S.ich.name}!`),
     h('ul', { class: 'liste' },
+      link('#/tagebuch', '📖', 'Tagebuch', 'Erlebtes festhalten, mit Fotos'),
+      link('#/ausgaben', '💶', 'Ausgaben', 'Diesel, Maut, Stellplatz'),
+      link('#/checklisten', '☑️', 'Checklisten', 'Losfahren, Grenze, Wartung, Packliste'),
+      link('#/laender', '🌍', 'Länderinfos', 'Maut, Vignetten, Umweltzonen, Tempo'),
+      link('#/statistik', '📊', 'Reise in Zahlen'),
+      link('#/geraete', '🔑', 'Meine Geräte', 'iPad oder Windows-PC hinzufügen'),
       link('#/teilen', '📤', 'Teilen vom iPhone einrichten', 'Links direkt aus Safari, Google Maps oder Instagram schicken'),
       link('#/kalender', '📅', 'Treffen im iPhone-Kalender', 'Alle Treffen automatisch im Kalender'),
       h('li', null, h('a', { class: 'zeile', href: `${API}?a=export&format=json`, download: true }, h('span', { class: 'zeile-icon' }, '💾'), h('span', { class: 'zeile-text' }, h('strong', null, 'Sicherung herunterladen'), h('small', null, 'Alle Daten als Datei')))),
@@ -1280,6 +1299,9 @@ function ansichtPapierkorb() {
     ...S.touren.filter((x) => x.geloescht).map((x) => ['tour', x, '🗺️']),
     ...S.treffen.filter((x) => x.geloescht).map((x) => ['treffen', x, '💞']),
     ...S.fenster.filter((x) => x.geloescht).map((x) => ['fenster', x, '🗓️']),
+    ...(S.ausgaben || []).filter((x) => x.geloescht).map((x) => ['ausgabe', { ...x, titel: `Ausgabe ${betragText(x.betrag, x.waehrung)}` }, '💶']),
+    ...(S.checklisten || []).filter((x) => x.geloescht).map((x) => ['checkliste', x, '☑️']),
+    ...(S.tagebuch || []).filter((x) => x.geloescht).map((x) => ['tagebuch', { ...x, titel: x.titel || `Tagebuch ${datumText(x.datum)}` }, '📖']),
     ...(S.gaeste || []).filter((x) => x.geloescht).map((x) => ['gast', { ...x, titel: `Gästebuch: ${x.name}` }, '🎉']),
   ].sort((a, b) => (b[1].geloescht || '').localeCompare(a[1].geloescht || ''));
   seite('Papierkorb', { zurueck: '#/mehr', tab: 'mehr' },
@@ -1315,7 +1337,19 @@ async function ansichtZugaenge(neu = null) {
           if (!(await frage(`Diesen Schlüssel von ${u.name} sperren? Zum Beispiel, wenn das iPhone verloren ist. ${u.name} braucht danach eine neue Einladung.`, 'Sperren', 'Abbrechen', true))) return;
           try { await api('schluessel_entfernen', { id: c.voll }); hinweis('Gesperrt.'); ansichtZugaenge(); } catch (e) { hinweis(e.message, 'fehler'); }
         } }, 'Sperren'))),
-      h('button', { class: 'knopf', onclick: async () => { try { zeigeLink(u.name, (await api('einladung_neu', { user_id: u.id })).einladung); } catch (e) { hinweis(e.message, 'fehler'); } } }, 'Neuen Einladungslink')))),
+      u.aktiv ? h('div', { class: 'knopfreihe' },
+        h('button', { class: 'knopf', onclick: async () => { try { zeigeLink(u.name, (await api('einladung_neu', { user_id: u.id })).einladung); } catch (e) { hinweis(e.message, 'fehler'); } } }, 'Neuen Einladungslink'),
+        h('button', { class: 'knopf', onclick: async () => {
+          const name = await eingabeFrage(`Neuer Name für ${u.name}:`, u.name);
+          if (!name) return;
+          try { await api('zugang_aendern', { id: u.id, name }); hinweis('Umbenannt.'); ansichtZugaenge(); } catch (e) { hinweis(e.message, 'fehler'); }
+        } }, 'Umbenennen'),
+        u.id !== S.ich.id ? h('button', { class: 'knopf rot-text', onclick: async () => {
+          if (!(await frage(`Zugang von ${u.name} abschalten? ${u.name} wird sofort abgemeldet, auch Kurzbefehl und Kalender hören auf. Die Einträge bleiben erhalten.`, 'Abschalten', 'Abbrechen', true))) return;
+          try { await api('zugang_aendern', { id: u.id, aktiv: false }); hinweis('Abgeschaltet.'); ansichtZugaenge(); } catch (e) { hinweis(e.message, 'fehler'); }
+        } }, 'Abschalten') : null) :
+        h('div', { class: 'knopfreihe' }, h('span', { class: 'klein' }, 'Abgeschaltet'),
+          h('button', { class: 'knopf', onclick: async () => { try { await api('zugang_aendern', { id: u.id, aktiv: true }); hinweis('Wieder eingeschaltet. Bei Bedarf neuen Einladungslink schicken.'); ansichtZugaenge(); } catch (e) { hinweis(e.message, 'fehler'); } } }, 'Wieder einschalten'))))),
     h('h2', null, 'Neuer Zugang'),
     h('label', { for: 'z-name' }, 'Name'), h('input', { id: 'z-name', type: 'text' }),
     h('label', { for: 'z-rolle' }, 'Rolle'),
@@ -1443,6 +1477,379 @@ function ansichtWillkommen() {
         h('li', null, 'Oben rechts «Hinzufügen» tippen.'),
         h('li', null, 'Die App ab jetzt immer über das neue Symbol öffnen und dort einmal mit Face ID anmelden.'))) : null,
     h('a', { class: 'knopf gross haupt', href: '#/orte' }, 'Los geht’s'));
+}
+
+// ---------- Wetter (Open-Meteo, ohne Schlüssel) ----------
+
+const WETTER = { 0: ['☀️', 'Sonnig'], 1: ['🌤️', 'Meist sonnig'], 2: ['⛅', 'Teils bewölkt'], 3: ['☁️', 'Bewölkt'], 45: ['🌫️', 'Nebel'], 48: ['🌫️', 'Nebel'],
+  51: ['🌦️', 'Niesel'], 53: ['🌦️', 'Niesel'], 55: ['🌦️', 'Niesel'], 56: ['🌧️', 'Eisiger Niesel'], 57: ['🌧️', 'Eisiger Niesel'],
+  61: ['🌧️', 'Leichter Regen'], 63: ['🌧️', 'Regen'], 65: ['🌧️', 'Starker Regen'], 66: ['🌧️', 'Eisregen'], 67: ['🌧️', 'Eisregen'],
+  71: ['🌨️', 'Leichter Schnee'], 73: ['🌨️', 'Schnee'], 75: ['❄️', 'Starker Schnee'], 77: ['🌨️', 'Schneegriesel'],
+  80: ['🌦️', 'Schauer'], 81: ['🌧️', 'Schauer'], 82: ['⛈️', 'Heftige Schauer'], 85: ['🌨️', 'Schneeschauer'], 86: ['🌨️', 'Schneeschauer'],
+  95: ['⛈️', 'Gewitter'], 96: ['⛈️', 'Gewitter mit Hagel'], 99: ['⛈️', 'Gewitter mit Hagel'] };
+const wetterCache = new Map();
+
+async function wetterHolen(lat, lng) {
+  const key = `${(+lat).toFixed(2)},${(+lng).toFixed(2)}`;
+  const alt = wetterCache.get(key);
+  if (alt && Date.now() - alt.zeit < 3600000) return alt.daten;
+  const u = `https://api.open-meteo.com/v1/forecast?latitude=${(+lat).toFixed(4)}&longitude=${(+lng).toFixed(4)}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=auto&forecast_days=16`;
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('Wetter nicht verfügbar');
+  const j = await r.json();
+  const d = j.daily || {};
+  const daten = (d.time || []).map((t, i) => ({ datum: t, code: d.weather_code?.[i], max: d.temperature_2m_max?.[i], min: d.temperature_2m_min?.[i], regen: d.precipitation_sum?.[i] }));
+  wetterCache.set(key, { zeit: Date.now(), daten });
+  return daten;
+}
+
+/** Wetterkarte: die nächsten Tage, oder ab einem bestimmten Datum (z. B. Treffen). */
+function wetterKarte(ort, abDatum = null, tage = 5) {
+  if (!hatKoord(ort)) return null;
+  const box = h('div', { class: 'wetter', 'aria-live': 'polite' }, h('p', { class: 'klein' }, 'Wetter wird geladen …'));
+  wetterHolen(ort.lat, ort.lng).then((alle) => {
+    const ab = abDatum || heute();
+    const zeigen = alle.filter((t) => t.datum >= ab).slice(0, tage);
+    if (!zeigen.length) { box.replaceChildren(h('p', { class: 'klein' }, abDatum ? 'Für dieses Datum gibt es noch keine Vorhersage (höchstens 16 Tage im Voraus).' : 'Keine Vorhersage verfügbar.')); return; }
+    box.replaceChildren(h('h2', null, abDatum ? 'Wetter an diesen Tagen' : 'Wetter'),
+      h('div', { class: 'wetter-tage' }, zeigen.map((t) => {
+        const [ic, txt] = WETTER[t.code] || ['🌡️', ''];
+        return h('div', { class: 'wetter-tag', title: txt },
+          h('small', null, new Date(t.datum + 'T12:00:00').toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric' })),
+          h('span', { class: 'wetter-icon', 'aria-label': txt }, ic),
+          h('strong', null, `${Math.round(t.max)}°`), h('small', null, `${Math.round(t.min)}°`),
+          t.regen >= 1 ? h('small', { class: 'regen' }, `${Math.round(t.regen)} mm`) : null);
+      })),
+      h('p', { class: 'klein' }, 'Quelle: Open-Meteo'));
+  }).catch(() => box.replaceChildren(h('p', { class: 'klein' }, 'Wetter gibt es nur mit Internet.')));
+  return box;
+}
+
+// ---------- Stellplätze, Wasser und Entsorgung in der Nähe (OpenStreetMap) ----------
+
+const OSM_ARTEN = {
+  caravan_site: ['🚐', 'Stellplatz', 'stellplatz'], camp_site: ['🏕️', 'Camping', 'stellplatz'],
+  sanitary_dump_station: ['🚽', 'Entsorgung', 'service'], drinking_water: ['🚰', 'Trinkwasser', 'service'], water_point: ['🚰', 'Wasser', 'service'],
+};
+
+async function stellplaetzeSuchen(ort, ziel, knopf) {
+  knopf.disabled = true; knopf.textContent = 'Suche in OpenStreetMap …';
+  const umkreis = 15000;
+  const q = `[out:json][timeout:20];(nwr["tourism"~"^(caravan_site|camp_site)$"](around:${umkreis},${ort.lat},${ort.lng});nwr["amenity"~"^(sanitary_dump_station|drinking_water|water_point)$"](around:${umkreis},${ort.lat},${ort.lng}););out center 60;`;
+  try {
+    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
+    if (!r.ok) throw new Error();
+    const j = await r.json();
+    const treffer = (j.elements || []).map((e) => {
+      const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;
+      const art = e.tags?.tourism || e.tags?.amenity;
+      if (lat === undefined || !OSM_ARTEN[art]) return null;
+      return { lat, lng, art, name: e.tags?.name || OSM_ARTEN[art][1], km: Math.round(distanz(ort, { lat, lng }) * 10) / 10 };
+    }).filter(Boolean).sort((a, b) => a.km - b.km).slice(0, 25);
+    ziel.replaceChildren(
+      h('h2', null, 'In der Nähe (bis 15 km)'),
+      treffer.length ? h('ul', { class: 'liste kompakt' }, treffer.map((t) => h('li', { class: 'osm-zeile' },
+        h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, OSM_ARTEN[t.art][0]),
+        h('span', { class: 'zeile-text' }, h('strong', null, t.name), h('small', null, `${OSM_ARTEN[t.art][1]} · ${t.km} km Luftlinie`)),
+        h('a', { class: 'knopf klein', href: `https://maps.apple.com/?daddr=${t.lat},${t.lng}&dirflg=d`, target: '_blank', rel: 'noopener' }, '🧭'),
+        h('button', { class: 'knopf klein', 'aria-label': `${t.name} merken`, onclick: (ev) => {
+          aendern('speichern', { art: 'ort', daten: { id: neueId(), titel: t.name, lat: t.lat, lng: t.lng, kategorie: OSM_ARTEN[t.art][2], status: 'idee', notiz: `${OSM_ARTEN[t.art][1]} in der Nähe von ${ort.titel}`, link: '', quelle: 'OpenStreetMap' } });
+          ev.target.textContent = '✓'; ev.target.disabled = true; hinweis(`«${t.name}» gemerkt.`);
+        } }, '＋')))) :
+        h('p', { class: 'klein' }, 'Nichts gefunden. OpenStreetMap kennt nicht alle Plätze, Park4Night weiss oft mehr.'),
+      h('p', { class: 'klein' }, 'Daten © OpenStreetMap-Mitwirkende. Angaben ohne Gewähr.'));
+  } catch {
+    ziel.replaceChildren(h('p', { class: 'klein' }, 'Die Suche hat nicht geklappt (kein Internet oder Dienst überlastet). Später nochmals versuchen.'));
+  } finally {
+    knopf.disabled = false; knopf.textContent = '🚐 Stellplätze und Entsorgung in der Nähe';
+  }
+}
+
+function naeheKnopf(ort) {
+  if (!hatKoord(ort)) return null;
+  const ziel = h('div', { class: 'osm-ergebnis' });
+  const knopf = h('button', { class: 'knopf gross', onclick: () => stellplaetzeSuchen(ort, ziel, knopf) }, '🚐 Stellplätze und Entsorgung in der Nähe');
+  return h('div', null, knopf, ziel);
+}
+
+// ---------- Ausgaben ----------
+
+const AUSGABEN_KAT = {
+  diesel: ['⛽', 'Diesel'], maut: ['🛣️', 'Maut / Vignette'], stellplatz: ['🏕️', 'Stellplatz / Camping'], essen: ['🍽️', 'Essen auswärts'],
+  einkauf: ['🛒', 'Einkauf'], faehre: ['⛴️', 'Fähre'], service: ['🔧', 'Werkstatt / Service'], sonstiges: ['💶', 'Sonstiges'],
+};
+const WAEHRUNGEN = ['EUR', 'CHF', 'GBP', 'NOK', 'SEK', 'DKK', 'CZK', 'HUF', 'PLN'];
+const betragText = (b, w) => `${Number(b).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${w}`;
+
+function summenProWaehrung(liste) {
+  const s = {};
+  for (const a of liste) s[a.waehrung] = (s[a.waehrung] || 0) + Number(a.betrag);
+  return Object.entries(s).map(([w, b]) => betragText(b, w)).join(' + ') || '0.00';
+}
+
+let ausgabenMonat = laden('ausgabenmonat', '');
+
+function ansichtAusgaben() {
+  const alle = aktiv(S.ausgaben);
+  const monate = [...new Set(alle.map((a) => a.datum.slice(0, 7)))].sort().reverse();
+  if (ausgabenMonat && !monate.includes(ausgabenMonat)) ausgabenMonat = '';
+  const gefiltert = alle.filter((a) => !ausgabenMonat || a.datum.startsWith(ausgabenMonat));
+  const proKat = Object.keys(AUSGABEN_KAT).map((k) => [k, gefiltert.filter((a) => a.kategorie === k)]).filter(([, l]) => l.length);
+  const monatName = (m) => new Date(m + '-15T12:00:00').toLocaleDateString('de-CH', { month: 'long', year: 'numeric' });
+  seite('Ausgaben', { zurueck: '#/mehr', tab: 'mehr' },
+    h('a', { class: 'knopf gross haupt', href: '#/ausgabe-neu' }, '＋ Ausgabe erfassen'),
+    alle.length ? h('select', { 'aria-label': 'Zeitraum', onchange: (e) => { ausgabenMonat = e.target.value; sichern('ausgabenmonat', ausgabenMonat); zeichnen(); } },
+      h('option', { value: '' }, 'Alle Monate'), monate.map((m) => h('option', { value: m, selected: m === ausgabenMonat }, monatName(m)))) : null,
+    alle.length ? h('div', { class: 'hinweisbox' },
+      h('p', { class: 'gross-text' }, h('strong', null, `Total: ${summenProWaehrung(gefiltert)}`)),
+      proKat.map(([k, l]) => h('p', { class: 'klein' }, `${AUSGABEN_KAT[k][0]} ${AUSGABEN_KAT[k][1]}: ${summenProWaehrung(l)}`))) : null,
+    gefiltert.length ? h('ul', { class: 'liste' }, gefiltert.map((a) => h('li', null, h('a', { class: 'zeile', href: `#/ausgabe/${a.id}` },
+      h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, (AUSGABEN_KAT[a.kategorie] || AUSGABEN_KAT.sonstiges)[0]),
+      h('span', { class: 'zeile-text' }, h('strong', null, betragText(a.betrag, a.waehrung)),
+        h('small', null, `${datumText(a.datum)} · ${(AUSGABEN_KAT[a.kategorie] || AUSGABEN_KAT.sonstiges)[1]}${a.notiz ? ' · ' + a.notiz : ''}`)))))) :
+      h('p', { class: 'leer' }, 'Noch keine Ausgaben erfasst. Diesel, Maut, Stellplatz: tippe oben auf den Knopf.'),
+    h('p', { class: 'klein' }, 'Die Beträge werden pro Währung zusammengezählt, ohne Umrechnung.'));
+}
+
+function formularAusgabe(id) {
+  const alt = id ? S.ausgaben.find((a) => a.id === id) : null;
+  const d = alt ? { ...alt } : { id: neueId(), datum: heute(), betrag: '', waehrung: laden('waehrung', 'EUR'), kategorie: 'diesel', notiz: '' };
+  const meldung = h('p', { class: 'meldung', role: 'alert' });
+  const kacheln = h('div', { class: 'kacheln' }, Object.entries(AUSGABEN_KAT).map(([k, [ic, txt]]) => h('button', {
+    type: 'button', class: d.kategorie === k ? 'kachel aktiv' : 'kachel', 'data-kat': k,
+    onclick: () => { d.kategorie = k; kacheln.querySelectorAll('.kachel').forEach((b) => b.classList.toggle('aktiv', b.dataset.kat === k)); },
+  }, h('span', { 'aria-hidden': 'true' }, ic), txt)));
+  seite(alt ? 'Ausgabe ändern' : 'Ausgabe erfassen', { zurueck: '#/ausgaben', tab: 'mehr' },
+    h('label', { for: 'a-betrag' }, 'Betrag'),
+    h('div', { class: 'suchzeile' },
+      h('input', { id: 'a-betrag', type: 'text', inputmode: 'decimal', value: alt ? String(alt.betrag) : '', placeholder: 'z. B. 64.50', class: 'betrag-eingabe' }),
+      h('select', { id: 'a-waehrung', 'aria-label': 'Währung', class: 'waehrung' }, WAEHRUNGEN.map((w) => h('option', { value: w, selected: w === d.waehrung }, w)))),
+    h('fieldset', null, h('legend', null, 'Wofür?'), kacheln),
+    h('label', { for: 'a-datum' }, 'Datum'), h('input', { id: 'a-datum', type: 'date', value: d.datum }),
+    h('label', { for: 'a-notiz' }, 'Notiz (freiwillig)'), h('input', { id: 'a-notiz', type: 'text', value: d.notiz || '', placeholder: 'z. B. Tankstelle Montélimar' }),
+    meldung,
+    h('button', { class: 'knopf gross haupt', id: 'a-speichern', onclick: () => {
+      const roh = $('#a-betrag').value.trim().replace(/[’' ]/g, '').replace(',', '.');
+      const betrag = Number(roh);
+      if (!roh || !Number.isFinite(betrag) || betrag <= 0) { meldung.textContent = 'Bitte einen Betrag eingeben, z. B. 64.50'; return; }
+      d.betrag = Math.round(betrag * 100) / 100; d.waehrung = $('#a-waehrung').value; d.datum = $('#a-datum').value || heute(); d.notiz = $('#a-notiz').value.trim();
+      sichern('waehrung', d.waehrung);
+      aendern('speichern', { art: 'ausgabe', daten: { id: d.id, datum: d.datum, betrag: d.betrag, waehrung: d.waehrung, kategorie: d.kategorie, notiz: d.notiz } });
+      hinweis(`${betragText(d.betrag, d.waehrung)} gespeichert.`);
+      location.hash = '#/ausgaben';
+    } }, 'Speichern'),
+    alt ? h('button', { class: 'knopf gross leise rot-text', onclick: () => loeschen('ausgabe', alt.id, betragText(alt.betrag, alt.waehrung), '#/ausgaben') }, 'Löschen') : null);
+  if (!alt) setTimeout(() => $('#a-betrag')?.focus(), 50);
+}
+
+// ---------- Checklisten ----------
+
+const CHECKLISTEN_VORLAGEN = [
+  ['Losfahren vom Stellplatz', ['Aufstelldach eingefahren und verriegelt', 'Fenster und Dachluke zu', 'Kühlbox auf Fahrbetrieb oder aus', 'Schränke und Schubladen zu', 'Lose Sachen verstaut', 'Kocher und Gas zu', 'Landstromkabel ab und verstaut', 'Tisch, Stühle, Keile eingepackt', 'Rundgang ums Auto']],
+  ['Vor dem Grenzübertritt', ['Vignette oder Maut für das Land (Länderinfos)', 'Umweltplakette nötig? (Crit\'Air, Deutschland)', 'Ausweise für alle dabei', 'Fahrzeugausweis und Versicherungsnachweis', 'Einfuhrregeln für Lebensmittel (ausserhalb EU)', 'Roaming und Daten-Abo prüfen']],
+  ['Wartung unterwegs', ['Reifendruck', 'Ölstand', 'Kühlwasser', 'AdBlue', 'Scheibenwaschwasser', 'Gasvorrat', 'Frischwasser, Tank ab und zu desinfizieren', 'Zweitbatterie geladen', 'Licht und Blinker']],
+  ['Packliste', ['Pass, Ausweis, Führerausweis', 'Fahrzeugausweis, Versicherungskarte, Schutzbrief', 'Krankenkassenkarte', 'Bankkarte und etwas Bargeld in Euro', 'Medikamente', 'Ladekabel und Powerbank', 'Warnwesten und Pannendreieck', 'Verbandskasten', 'Adapter für Wasser und Strom (CEE)', 'Taschenlampe', 'Werkzeug und Ersatzsicherungen', 'Abfallsäcke']],
+];
+
+function ansichtChecklisten() {
+  const listen = aktiv(S.checklisten);
+  const vorhanden = new Set(listen.map((l) => l.titel));
+  const fehlende = CHECKLISTEN_VORLAGEN.filter(([t]) => !vorhanden.has(t));
+  seite('Checklisten', { zurueck: '#/mehr', tab: 'mehr' },
+    listen.length ? h('ul', { class: 'liste' }, listen.map((l) => {
+      const fertig = l.punkte.filter((p) => p.erledigt).length;
+      return h('li', null, h('a', { class: 'zeile', href: `#/checkliste/${l.id}` },
+        h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, fertig && fertig === l.punkte.length ? '✅' : '☑️'),
+        h('span', { class: 'zeile-text' }, h('strong', null, l.titel), h('small', null, `${fertig} von ${l.punkte.length} erledigt`))));
+    })) : h('p', { class: 'leer' }, 'Noch keine Checklisten.'),
+    fehlende.length ? h('button', { class: 'knopf gross haupt', onclick: () => {
+      for (const [titel, punkte] of fehlende) aendern('speichern', { art: 'checkliste', daten: { id: neueId(), titel, punkte: punkte.map((text) => ({ text, erledigt: false })) } });
+      hinweis(`${fehlende.length} Vorlagen hinzugefügt.`); zeichnen();
+    } }, listen.length ? 'Fehlende Vorlagen hinzufügen' : 'Vorlagen für den Marco Polo hinzufügen') : null,
+    h('button', { class: 'knopf gross', onclick: () => {
+      const id = neueId();
+      aendern('speichern', { art: 'checkliste', daten: { id, titel: 'Neue Liste', punkte: [] } });
+      location.hash = `#/checkliste/${id}`;
+    } }, '＋ Eigene Liste'));
+}
+
+function ansichtCheckliste(id) {
+  const l = S.checklisten.find((x) => x.id === id);
+  if (!l || l.geloescht) return seite('Checkliste', { zurueck: '#/checklisten', tab: 'mehr' }, h('p', null, 'Diese Liste gibt es nicht mehr.'));
+  const d = { id: l.id, titel: l.titel, punkte: l.punkte.map((p) => ({ ...p })) };
+  const speichern = () => { aendern('speichern', { art: 'checkliste', daten: d }); setTimeout(() => { if (location.hash === `#/checkliste/${id}`) zeichnen(); }, 0); };
+  const neu = h('input', { type: 'text', id: 'cl-neu', placeholder: 'Neuer Punkt', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); dazu(); } } });
+  const dazu = () => { const t = neu.value.trim(); if (!t) return; d.punkte.push({ text: t, erledigt: false }); speichern(); };
+  const fertig = d.punkte.filter((p) => p.erledigt).length;
+  seite(d.titel, { zurueck: '#/checklisten', tab: 'mehr' },
+    h('p', { class: 'klein' }, `${fertig} von ${d.punkte.length} erledigt`),
+    h('ul', { class: 'liste checkliste' }, d.punkte.map((p, i) => h('li', { class: p.erledigt ? 'punkt-zeile erledigt' : 'punkt-zeile' },
+      h('label', { class: 'haken' },
+        h('input', { type: 'checkbox', checked: p.erledigt, onchange: (e) => { p.erledigt = e.target.checked; speichern(); } }),
+        h('span', null, p.text)),
+      h('button', { class: 'knopf klein leise', 'aria-label': `«${p.text}» entfernen`, onclick: async () => {
+        if (await frage(`«${p.text}» aus der Liste entfernen?`, 'Entfernen', 'Behalten')) { d.punkte.splice(i, 1); speichern(); }
+      } }, '✕')))),
+    h('div', { class: 'suchzeile' }, neu, h('button', { class: 'knopf', onclick: dazu }, 'Hinzufügen')),
+    fertig ? h('button', { class: 'knopf gross haupt', onclick: async () => {
+      if (await frage('Alle Haken entfernen und die Liste neu beginnen?', 'Neu beginnen', 'Abbrechen')) { d.punkte.forEach((p) => { p.erledigt = false; }); speichern(); }
+    } }, '↺ Neu beginnen') : null,
+    h('label', { for: 'cl-titel' }, 'Name der Liste'),
+    h('input', { id: 'cl-titel', type: 'text', value: d.titel, onchange: (e) => { d.titel = e.target.value.trim() || 'Liste'; speichern(); } }),
+    h('button', { class: 'knopf gross leise rot-text', onclick: () => loeschen('checkliste', l.id, l.titel, '#/checklisten') }, 'Liste löschen'));
+}
+
+// ---------- Tagebuch ----------
+
+function ansichtTagebuch() {
+  const eintraege = aktiv(S.tagebuch).sort((a, b) => b.datum.localeCompare(a.datum));
+  seite('Tagebuch', { zurueck: '#/mehr', tab: 'mehr' },
+    h('p', null, 'Was habt ihr heute erlebt? Ein paar Sätze und Fotos genügen. Nur für euch sichtbar. Später kann daraus ein Reiseblog werden.'),
+    h('a', { class: 'knopf gross haupt', href: '#/tagebuch-neu' }, '＋ Neuer Eintrag'),
+    eintraege.length ? h('ul', { class: 'liste' }, eintraege.map((e) => h('li', null, h('a', { class: 'zeile tagebuch-zeile', href: `#/tagebuch/${e.id}` },
+      e.fotos?.length ? h('img', { class: 'mini', src: fotoUrl(e.fotos[0]), alt: '', loading: 'lazy' }) : h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '📖'),
+      h('span', { class: 'zeile-text' }, h('strong', null, e.titel || datumText(e.datum)),
+        h('small', null, `${datumText(e.datum)}${e.ort_id && ortVon(e.ort_id) ? ' · ' + ortVon(e.ort_id).titel : ''}`),
+        e.text ? h('small', null, kuerzen(e.text, 90)) : null))))) :
+      h('p', { class: 'leer' }, 'Noch keine Einträge.'));
+}
+
+function ansichtTagebuchEintrag(id) {
+  const e = S.tagebuch.find((x) => x.id === id);
+  if (!e || e.geloescht) return seite('Tagebuch', { zurueck: '#/tagebuch', tab: 'mehr' }, h('p', null, 'Diesen Eintrag gibt es nicht mehr.'));
+  const o = e.ort_id ? ortVon(e.ort_id) : null;
+  seite(e.titel || datumText(e.datum), { zurueck: '#/tagebuch', tab: 'mehr' },
+    h('p', { class: 'etikett' }, `📖 ${datumText(e.datum)}${e.erstellt_von ? ' · ' + personName(e.erstellt_von) : ''}`),
+    o && !o.geloescht ? h('a', { class: 'knopf', href: `#/ort/${o.id}` }, `📍 ${o.titel} ›`) : null,
+    e.text ? h('p', { class: 'notiz tagebuch-text' }, e.text) : null,
+    fotoGalerie(e),
+    h('div', { class: 'knopfspalte' },
+      h('a', { class: 'knopf gross', href: `#/tagebuch-bearbeiten/${e.id}` }, '✎ Bearbeiten'),
+      h('button', { class: 'knopf gross leise rot-text', onclick: () => loeschen('tagebuch', e.id, e.titel || `Eintrag vom ${datumText(e.datum)}`, '#/tagebuch') }, 'Löschen')));
+}
+
+function formularTagebuch(id) {
+  const alt = id ? S.tagebuch.find((x) => x.id === id) : null;
+  const vorschlag = woAm(heute());
+  const d = alt ? { ...alt } : { id: neueId(), datum: heute(), titel: '', text: '', ort_id: vorschlag?.genau ? vorschlag.ort.id : null, fotos: [] };
+  const neueFotos = [];
+  const meldung = h('p', { class: 'meldung', role: 'alert' });
+  const ortAnzeige = h('p', { class: 'gewaehlt' });
+  const zeigeOrt = () => { const o = d.ort_id ? ortVon(d.ort_id) : null; ortAnzeige.textContent = o ? `📍 ${o.titel}` : 'Kein Ort verknüpft.'; };
+  const vorschau = h('div', { class: 'fotos' });
+  const geaendert = () => { formularGeaendert = true; };
+  seite(alt ? 'Eintrag bearbeiten' : 'Neuer Eintrag', { zurueck: alt ? `#/tagebuch/${alt.id}` : '#/tagebuch', tab: 'mehr' },
+    h('label', { for: 'tb-datum' }, 'Datum'), h('input', { id: 'tb-datum', type: 'date', value: d.datum, onchange: geaendert }),
+    h('label', { for: 'tb-titel' }, 'Titel (freiwillig)'), h('input', { id: 'tb-titel', type: 'text', value: d.titel || '', placeholder: 'z. B. Sonnenuntergang am Pont du Gard', oninput: geaendert }),
+    h('label', { for: 'tb-text' }, 'Was habt ihr erlebt?'), h('textarea', { id: 'tb-text', rows: 8, oninput: geaendert }, d.text || ''),
+    h('fieldset', null, h('legend', null, 'Ort'), ortAnzeige,
+      h('div', { class: 'knopfreihe' },
+        h('button', { type: 'button', class: 'knopf', onclick: () => ortAuswaehlen((o) => { d.ort_id = o.id; geaendert(); zeigeOrt(); }) }, '📍 Ort wählen'),
+        h('button', { type: 'button', class: 'knopf leise', onclick: () => { d.ort_id = null; zeigeOrt(); } }, 'Kein Ort'))),
+    h('fieldset', null, h('legend', null, 'Fotos'), alt ? fotoGalerie(alt, true) : null, vorschau,
+      h('input', { type: 'file', accept: 'image/*', multiple: true, id: 'tb-foto', class: 'versteckt', onchange: async (ev) => {
+        for (const f of [...ev.target.files].slice(0, 10)) {
+          try { const b = await bildVerkleinern(f); neueFotos.push(b); geaendert(); vorschau.appendChild(h('figure', null, h('img', { src: b, alt: 'Neues Foto' }))); } catch (err) { hinweis(err.message, 'fehler'); }
+        }
+        ev.target.value = '';
+      } }),
+      h('label', { for: 'tb-foto', class: 'knopf' }, '📷 Foto hinzufügen')),
+    meldung,
+    h('button', { class: 'knopf gross haupt', id: 'tb-speichern', onclick: () => {
+      d.datum = $('#tb-datum').value || heute(); d.titel = $('#tb-titel').value.trim(); d.text = $('#tb-text').value.trim();
+      if (!d.titel && !d.text) { meldung.textContent = 'Bitte etwas schreiben.'; return; }
+      aendern('speichern', { art: 'tagebuch', daten: { id: d.id, datum: d.datum, titel: d.titel, text: d.text, ort_id: d.ort_id } });
+      for (const bild of neueFotos) aendern('foto_hochladen', { id: neueId(), ort_id: d.id, bild });
+      formularGeaendert = false; hinweis('Eintrag gespeichert.'); location.hash = `#/tagebuch/${d.id}`;
+    } }, 'Speichern'));
+  zeigeOrt();
+}
+
+// ---------- Länderinfos ----------
+
+function ansichtLaender() {
+  seite('Länderinfos', { zurueck: '#/mehr', tab: 'mehr' },
+    h('p', { class: 'hinweisbox wichtig' }, `Für Personenwagen und Wohnmobile bis 3,5 t wie den Marco Polo. Stand ${window.LAENDER_STAND || ''}, ohne Gewähr: Regeln ändern sich. Vor der Reise beim TCS nachschauen.`),
+    h('p', { class: 'klein' }, 'Notruf in ganz Europa: 112.'),
+    (window.LAENDER || []).map((l) => h('details', { class: 'land' },
+      h('summary', null, `${l.flagge} ${l.name}`),
+      h('dl', null,
+        h('dt', null, 'Tempo'), h('dd', null, `${l.tempo} km/h (innerorts / ausserorts / Autobahn)`),
+        h('dt', null, 'Maut'), h('dd', null, l.maut),
+        h('dt', null, 'Umweltzonen'), h('dd', null, l.umwelt),
+        l.hinweise.length ? [h('dt', null, 'Gut zu wissen'), h('dd', null, h('ul', null, l.hinweise.map((x) => h('li', null, x))))] : null))),
+    h('a', { class: 'knopf gross', href: 'https://www.tcs.ch', target: '_blank', rel: 'noopener' }, 'Zum TCS'));
+}
+
+// ---------- Reise in Zahlen ----------
+
+function ansichtStatistik() {
+  const orte = aktiv(S.orte), touren = aktiv(S.touren), treffen = aktiv(S.treffen);
+  let km = 0, naechte = 0;
+  for (const t of touren) {
+    const k = t.stopps.map((s) => ortVon(s.ort_id)).filter(hatKoord);
+    for (let i = 1; i < k.length; i++) km += strassenKm(k[i - 1], k[i]);
+    naechte += t.stopps.reduce((n, s) => n + (+s.naechte || 0), 0);
+  }
+  const zahl = (wert, text) => h('div', { class: 'kennzahl' }, h('strong', null, String(wert)), h('span', null, text));
+  seite('Reise in Zahlen', { zurueck: '#/mehr', tab: 'mehr' },
+    h('div', { class: 'kennzahlen' },
+      zahl(orte.length, 'Orte gemerkt'), zahl(orte.filter((o) => o.status === 'besucht').length, 'Orte besucht'),
+      zahl(touren.length, 'Touren'), zahl(`${km.toLocaleString('de-CH')} km`, 'geplant (geschätzt)'),
+      zahl(naechte, 'Nächte geplant'), zahl(treffen.filter((t) => ['bestaetigt', 'erledigt'].includes(t.status)).length, 'Treffen abgemacht'),
+      zahl(aktiv(S.tagebuch).length, 'Tagebuch-Einträge'), zahl(aktiv(S.gaeste).length, 'Tipps vom Fest')),
+    aktiv(S.ausgaben).length ? h('p', { class: 'hinweisbox' }, `Ausgaben bisher: ${summenProWaehrung(aktiv(S.ausgaben))}`) : null);
+}
+
+// ---------- Eigene Geräte ----------
+
+async function ansichtGeraete() {
+  seite('Meine Geräte', { zurueck: '#/mehr', tab: 'mehr' }, h('p', null, 'Wird geladen …'));
+  let geraete;
+  try { geraete = (await api('meine_geraete')).geraete; } catch (e) { return seite('Meine Geräte', { zurueck: '#/mehr', tab: 'mehr' }, h('p', { class: 'meldung' }, e.message)); }
+  const ausgabe = h('div', { id: 'geraet-ausgabe' });
+  seite('Meine Geräte', { zurueck: '#/mehr', tab: 'mehr' },
+    h('p', null, 'Jedes Gerät hat seinen eigenen Schlüssel: das iPhone, das iPad oder der Windows-PC mit Windows Hello. So meldest du dich überall ohne Passwort an.'),
+    h('ul', { class: 'liste' }, geraete.map((g, i) => h('li', { class: 'zeile' },
+      h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '🔑'),
+      h('span', { class: 'zeile-text' }, h('strong', null, `Schlüssel ${i + 1}`),
+        h('small', null, `eingerichtet ${new Date(g.erstellt).toLocaleDateString('de-CH')}${g.zuletzt ? ', zuletzt benutzt ' + new Date(g.zuletzt).toLocaleDateString('de-CH') : ''}`)),
+      geraete.length > 1 ? h('button', { class: 'knopf klein rot-text', onclick: async () => {
+        if (!(await frage('Diesen Schlüssel entfernen? Das Gerät, zu dem er gehört, kann sich danach nicht mehr anmelden. Alle anderen Geräte werden abgemeldet, Kurzbefehl und Kalender-Abo hören auf.', 'Entfernen', 'Behalten', true))) return;
+        try { await api('geraet_entfernen', { id: g.id }); hinweis('Entfernt.'); ansichtGeraete(); } catch (e) { hinweis(e.message, 'fehler'); }
+      } }, 'Entfernen') : null))),
+    h('button', { class: 'knopf gross haupt', id: 'geraet-neu', onclick: async () => {
+      try {
+        const t = (await api('einladung_eigen')).einladung;
+        const url = `${basisUrl()}#einladung=${t}`;
+        const bild = await qrBild(url, 6);
+        ausgabe.replaceChildren(h('div', { class: 'hinweisbox wichtig' },
+          h('p', null, 'Öffne diesen Link auf dem neuen Gerät (14 Tage gültig, einmal benutzbar). Am einfachsten: per E-Mail an dich selbst schicken oder den Code mit der Kamera scannen.'),
+          h('code', { class: 'code', id: 'geraet-link' }, url),
+          h('div', { class: 'knopfreihe' }, kopierKnopf(url, 'Link kopieren'),
+            h('a', { class: 'knopf', href: `mailto:?subject=${encodeURIComponent('Roadtrip auf weiterem Gerät')}&body=${encodeURIComponent(url)}` }, 'Per E-Mail')),
+          h('img', { class: 'qr klein-qr', src: bild, alt: 'QR-Code mit dem Link' })));
+      } catch (e) { hinweis(e.message, 'fehler'); }
+    } }, '＋ Weiteres Gerät hinzufügen'),
+    ausgabe,
+    h('button', { class: 'knopf gross', onclick: async () => {
+      if (!(await frage('Auf allen anderen Geräten abmelden? Dieses Gerät bleibt angemeldet. Sinnvoll, wenn ein Gerät verloren ging. Kurzbefehl und Kalender-Abo hören dann auch auf und müssen neu eingerichtet werden.', 'Überall sonst abmelden', 'Abbrechen'))) return;
+      try { await api('ueberall_abmelden'); hinweis('Alle anderen Geräte sind abgemeldet.'); } catch (e) { hinweis(e.message, 'fehler'); }
+    } }, 'Auf allen anderen Geräten abmelden'));
+}
+
+/** Grosse, klare Texteingabe statt prompt(). */
+function eingabeFrage(text, wert = '') {
+  return new Promise((res) => {
+    const feld = h('input', { type: 'text', value: wert, 'aria-label': text });
+    const zu = (w) => { m.remove(); res(w); };
+    const m = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
+      h('div', { class: 'modal-box' }, h('p', { class: 'modal-text' }, text), feld,
+        h('button', { class: 'knopf gross haupt', onclick: () => zu(feld.value.trim() || null) }, 'Übernehmen'),
+        h('button', { class: 'knopf gross leise', onclick: () => zu(null) }, 'Abbrechen')));
+    document.body.appendChild(m);
+    setTimeout(() => feld.focus(), 30);
+  });
 }
 
 // ---------- Start ----------

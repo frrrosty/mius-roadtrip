@@ -7,6 +7,8 @@ Roadtrip: Reise-App für Marcel (Camper-Reise mit dem Marco Polo), Geschenk zum 
 - Kommunikation, Oberfläche, Kommentare und Commits auf Deutsch in Schweizer Rechtschreibung (immer «ss», nie «ß»).
 - Marcel ist nicht technikaffin: grosse Knöpfe, klare Sätze, Rückfrage vor dem Löschen, nichts geht verloren (Papierkorb, Offline-Warteschlange). Neue Funktionen nur, wenn sie im Gebrauch fehlen, nicht auf Vorrat.
 - Pflegearm bleiben: PHP 8 und SQLite, Vanilla-JavaScript ohne Build-Schritt, Bibliotheken lokal unter `public/vendor/` (kein CDN). Keine Dienste, die einen Schlüssel oder ein Abo brauchen.
+- Sicherheitsbefunde und ihr Stand stehen in `SICHERHEIT.md`. Neue Befunde dort nachführen.
+- Externe Dienste nur ohne Schlüssel und nur, wenn in der CSP (`public/.htaccess`, `connect-src`) und in `SICHERHEIT.md` eingetragen.
 - Texte aus Datenbank oder Eingaben nie als HTML einsetzen. Im Frontend immer über `h()` (setzt Text), im Backend über `txt()`, `zahl()`, `datum()` prüfen.
 
 ## Aufbau

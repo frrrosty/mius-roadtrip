@@ -1,6 +1,6 @@
 // Service Worker: die App startet auch ohne Internet. Daten kommen nie aus dem Cache, sondern aus der App selbst.
-const VERSION = 'reiseplaner-0.2.1';
-const DATEIEN = ['./', 'index.html', 'app.js', 'style.css', 'treffpunkte.js', 'manifest.webmanifest',
+const VERSION = 'reiseplaner-0.3.0';
+const DATEIEN = ['./', 'index.html', 'app.js', 'style.css', 'treffpunkte.js', 'laender.js', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

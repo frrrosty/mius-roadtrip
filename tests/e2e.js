@@ -34,6 +34,16 @@ async function person(browser, name) {
     const body = k ? [{ lat: String(SUCHE[k][0]), lon: String(SUCHE[k][1]), name: SUCHE[k][2], display_name: `${SUCHE[k][2]}, Frankreich` }] : [];
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  // Wetter (Open-Meteo) und OpenStreetMap-Suche (Overpass) im Test simulieren
+  await context.route('https://api.open-meteo.com/**', (r) => {
+    const tage = [...Array(16)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); });
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ daily: { time: tage, weather_code: tage.map((_, i) => [0, 2, 61, 3, 95][i % 5]), temperature_2m_max: tage.map(() => 21.4), temperature_2m_min: tage.map(() => 9.6), precipitation_sum: tage.map((_, i) => (i % 5 === 2 ? 4.2 : 0)) } }) });
+  });
+  await context.route('https://overpass-api.de/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ elements: [
+    { type: 'node', lat: 43.95, lon: 4.54, tags: { tourism: 'caravan_site', name: 'Aire du Pont' } },
+    { type: 'way', center: { lat: 43.96, lon: 4.56 }, tags: { amenity: 'sanitary_dump_station' } },
+    { type: 'node', lat: 43.9, lon: 4.5, tags: { shop: 'bakery', name: 'Ignorieren' } },
+  ] }) }));
   const page = await context.newPage();
   page.fehlerListe = [];
   page.on('pageerror', (e) => page.fehlerListe.push(e.message + ' @ ' + (e.stack || '').split('\n').slice(1, 6).join(' / ') + ' [' + page.url() + ']'));
@@ -460,7 +470,204 @@ async function ortMerken(page, titel, suche, kategorie) {
     await marcel.waitForSelector('text=Tipp von: Tante Rosmarie (Fest zum 60.)');
     pruefe(true, 'Ort vom Fest ist in Marcels Orten, mit Absender');
 
-    for (const p of [admin, marcel, partnerin, gast]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
+    // ---------- 15. Wetter und Stellplätze in der Nähe ----------
+    console.log('15. Wetter und Stellplätze');
+    await marcel.goto(`${BASIS}/#/orte`);
+    await marcel.locator('.zeile', { hasText: 'Pont du Gard' }).click();
+    await marcel.waitForSelector('.wetter-tag', { timeout: 10000 });
+    pruefe(await marcel.locator('.wetter-tag').count() === 5, 'Ort zeigt das Wetter der nächsten 5 Tage');
+    await knopf(marcel, 'Stellplätze und Entsorgung in der Nähe').click();
+    await marcel.waitForSelector('.osm-zeile', { timeout: 10000 });
+    pruefe(await marcel.locator('.osm-zeile').count() === 2, 'Stellplätze und Entsorgung aus OpenStreetMap gefunden');
+    await foto(marcel, '23-ort-wetter-naehe');
+    await marcel.locator('.osm-zeile', { hasText: 'Aire du Pont' }).getByRole('button', { name: /merken/ }).click();
+    await warteSync(marcel);
+    const osmOrt = await marcel.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).orte.find((o) => o.titel === 'Aire du Pont'));
+    pruefe(osmOrt && osmOrt.kategorie === 'stellplatz' && osmOrt.quelle === 'OpenStreetMap', 'Stellplatz aus der Nähe direkt gemerkt');
+
+    // ---------- 16. Ausgaben ----------
+    console.log('16. Ausgaben');
+    await marcel.goto(`${BASIS}/#/ausgabe-neu`);
+    await marcel.waitForSelector('#a-betrag');
+    await marcel.fill('#a-betrag', 'viel');
+    await marcel.click('#a-speichern');
+    pruefe((await marcel.locator('.meldung').textContent()).includes('Betrag'), 'Ungültiger Betrag wird freundlich abgelehnt');
+    await marcel.fill('#a-betrag', '64,50');
+    await marcel.selectOption('#a-waehrung', 'EUR');
+    await marcel.locator('.kachel[data-kat="diesel"]').click();
+    await marcel.fill('#a-notiz', 'Tankstelle Montélimar');
+    await marcel.click('#a-speichern');
+    await marcel.waitForSelector('text=Total');
+    await marcel.goto(`${BASIS}/#/ausgabe-neu`);
+    await marcel.waitForSelector('#a-betrag');
+    await marcel.fill('#a-betrag', '40');
+    await marcel.selectOption('#a-waehrung', 'CHF');
+    await marcel.locator('.kachel[data-kat="maut"]').click();
+    await marcel.click('#a-speichern');
+    await marcel.waitForSelector('text=Total');
+    const total = await marcel.locator('.hinweisbox').first().textContent();
+    pruefe(total.includes('64.50 EUR') && total.includes('40.00 CHF'), `Ausgaben pro Währung zusammengezählt («${total.slice(0, 60)}»)`);
+    await foto(marcel, '24-ausgaben');
+    await warteSync(marcel);
+    const ausgabenServer = await marcel.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).ausgaben.length);
+    pruefe(ausgabenServer === 2, 'Ausgaben sind beim Server angekommen');
+
+    // ---------- 17. Checklisten ----------
+    console.log('17. Checklisten');
+    await marcel.goto(`${BASIS}/#/checklisten`);
+    await knopf(marcel, 'Vorlagen für den Marco Polo hinzufügen').click();
+    await marcel.waitForFunction(() => document.querySelectorAll('.liste .zeile').length === 4);
+    pruefe(true, 'Vier Vorlagen angelegt');
+    await marcel.locator('.zeile', { hasText: 'Losfahren vom Stellplatz' }).click();
+    await marcel.waitForSelector('.punkt-zeile');
+    const anzahlPunkte = await marcel.locator('.punkt-zeile').count();
+    await marcel.locator('.punkt-zeile input[type=checkbox]').nth(0).check();
+    await marcel.waitForFunction(() => document.querySelectorAll('.punkt-zeile.erledigt').length === 1);
+    await marcel.locator('.punkt-zeile input[type=checkbox]').nth(1).check();
+    await marcel.waitForFunction(() => document.querySelectorAll('.punkt-zeile.erledigt').length === 2);
+    await marcel.fill('#cl-neu', 'Velos am Träger gesichert');
+    await knopf(marcel, 'Hinzufügen').click();
+    await marcel.waitForFunction((n) => document.querySelectorAll('.punkt-zeile').length === n + 1, anzahlPunkte);
+    pruefe((await marcel.locator('.inhalt > p.klein').first().textContent()).includes(`2 von ${anzahlPunkte + 1}`), 'Abhaken und eigene Punkte ergänzen');
+    await foto(marcel, '25-checkliste');
+    await knopf(marcel, 'Neu beginnen').click();
+    await jaSagen(marcel, 'Neu beginnen');
+    await marcel.waitForFunction(() => document.querySelectorAll('.punkt-zeile.erledigt').length === 0);
+    await warteSync(marcel);
+    await marcel.reload();
+    await marcel.waitForSelector('.punkt-zeile');
+    pruefe(await marcel.locator('.punkt-zeile').count() === anzahlPunkte + 1 && await marcel.locator('.punkt-zeile.erledigt').count() === 0, 'Liste neu begonnen und gespeichert');
+
+    // ---------- 18. Tagebuch ----------
+    console.log('18. Tagebuch');
+    await marcel.goto(`${BASIS}/#/tagebuch-neu`);
+    await marcel.waitForSelector('#tb-text');
+    await marcel.click('#tb-speichern');
+    pruefe((await marcel.locator('.meldung').textContent()).includes('schreiben'), 'Leerer Eintrag wird nicht gespeichert');
+    await marcel.fill('#tb-titel', 'Erster Abend in Les Baux');
+    await marcel.fill('#tb-text', 'Sonnenuntergang über den Felsen.\nDanach Pastis auf dem Platz.');
+    await knopf(marcel, 'Ort wählen').click();
+    await marcel.locator('.modal .zeile', { hasText: 'Les Baux' }).click();
+    await marcel.setInputFiles('#tb-foto', path.join(__dirname, '..', 'public', 'icon-512.png'));
+    await marcel.waitForSelector('.fotos img[alt="Neues Foto"]');
+    await marcel.click('#tb-speichern');
+    await marcel.waitForSelector('.tagebuch-text');
+    await warteSync(marcel);
+    await marcel.reload();
+    await marcel.waitForSelector('.tagebuch-text');
+    pruefe((await marcel.locator('.tagebuch-text').textContent()).includes('Pastis') && await marcel.locator('a.knopf', { hasText: 'Les Baux' }).count() === 1, 'Tagebucheintrag mit Ort gespeichert');
+    pruefe(await marcel.waitForFunction(() => { const i = document.querySelector('.fotos img'); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 10000 }).then(() => true, () => false), 'Foto im Tagebuch vom Server geladen');
+    await foto(marcel, '26-tagebuch');
+
+    // ---------- 19. Länderinfos und Zahlen ----------
+    console.log('19. Länderinfos und Zahlen');
+    await marcel.goto(`${BASIS}/#/laender`);
+    await marcel.waitForSelector('details.land');
+    pruefe(await marcel.locator('details.land').count() >= 15, 'Länderinfos für mindestens 15 Länder');
+    await marcel.locator('details.land summary', { hasText: 'Frankreich' }).click();
+    pruefe(await marcel.locator('details.land[open]', { hasText: 'Crit' }).count() === 1, 'Frankreich nennt die Crit\'Air-Vignette');
+    await foto(marcel, '27-laender');
+    await marcel.goto(`${BASIS}/#/statistik`);
+    await marcel.waitForSelector('.kennzahl');
+    pruefe(await marcel.locator('.kennzahl').count() === 8, 'Reise in Zahlen zeigt 8 Kennzahlen');
+
+    // ---------- 20. Weiteres Gerät (z. B. Windows-PC) ----------
+    console.log('20. Weiteres Gerät');
+    await marcel.goto(`${BASIS}/#/geraete`);
+    await marcel.waitForSelector('#geraet-neu');
+    pruefe(await marcel.locator('.liste .zeile').count() === 1, 'Ein Schlüssel vorhanden');
+    pruefe(await marcel.locator('text=Entfernen').count() === 0, 'Einziger Schlüssel lässt sich nicht entfernen');
+    await marcel.click('#geraet-neu');
+    await marcel.waitForSelector('#geraet-link');
+    const linkPc = (await marcel.locator('#geraet-link').textContent()).trim();
+    await foto(marcel, '28-geraete');
+    const pc = await person(browser, 'Marcel-PC');
+    await pc.goto(linkPc);
+    await pc.waitForSelector('text=Hallo Marcel!');
+    await knopf(pc, 'iPhone als Schlüssel einrichten').click();
+    await pc.waitForSelector('text=Dein iPhone ist eingerichtet');
+    const pcIch = await pc.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).ich.name);
+    pruefe(pcIch === 'Marcel', 'Zweites Gerät meldet sich als Marcel an');
+    await marcel.reload();
+    await marcel.waitForSelector('#geraet-neu');
+    pruefe(await marcel.locator('.liste .zeile').count() === 2, 'Jetzt zwei Schlüssel, beide sichtbar');
+    await pc.goto(`${BASIS}/#/geraete`);
+    await pc.reload();
+    await pc.waitForSelector('#geraet-neu');
+    await knopf(pc, 'Auf allen anderen Geräten abmelden').click();
+    await jaSagen(pc, 'Überall sonst abmelden');
+    await pc.waitForSelector('.toast');
+    await marcel.reload();
+    await marcel.waitForSelector('text=Mit Face ID anmelden');
+    pruefe(true, 'Überall sonst abmelden wirkt auf das iPhone');
+    await knopf(marcel, 'Mit Face ID anmelden').click();
+    await marcel.waitForSelector('.tabs');
+    pruefe(true, 'iPhone meldet sich wieder an');
+
+    // ---------- 21. Zugänge verwalten ----------
+    console.log('21. Zugänge verwalten');
+    await admin.goto(`${BASIS}/#/zugaenge`);
+    await admin.reload();
+    await admin.waitForSelector('.zugang');
+    await admin.locator('.zugang', { hasText: 'Samuel' }).getByText('Sperren').click();
+    await jaSagen(admin, 'Sperren');
+    await admin.waitForSelector('.toast');
+    pruefe((await admin.locator('.toast').textContent()).includes('einziger Schlüssel'), 'Verwalter kann sich nicht selbst aussperren');
+    await admin.locator('.zugang', { hasText: 'Partnerin' }).getByRole('button', { name: 'Umbenennen' }).click();
+    await admin.locator('.modal input').fill('Brigitte');
+    await knopf(admin, 'Übernehmen').click();
+    await admin.waitForSelector('.zugang:has-text("Brigitte")');
+    pruefe(true, 'Zugang umbenannt');
+    await admin.locator('.zugang', { hasText: 'Brigitte' }).getByRole('button', { name: 'Abschalten' }).click();
+    await jaSagen(admin, 'Abschalten');
+    await admin.waitForSelector('.zugang:has-text("Abgeschaltet")');
+    const personen = await marcel.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).personen.map((p) => p.name));
+    pruefe(!personen.includes('Brigitte'), 'Abgeschalteter Zugang verschwindet aus der App');
+    await foto(admin, '29-zugaenge-verwalten');
+    const ohneRecht = await marcel.evaluate(async () => (await fetch('api.php?a=zugang_aendern', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: '{}' })).status);
+    pruefe(ohneRecht === 403, 'Nur der Verwalter darf Zugänge ändern');
+
+    // ---------- 22. Härtung ----------
+    console.log('22. Härtung');
+    const bombe = await marcel.evaluate(async () => {
+      // PNG-Kopf mit 30000 x 30000 Pixeln: klein, aber würde beim Entpacken den Speicher sprengen
+      const b = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
+      const bild = 'data:image/png;base64,' + btoa(String.fromCharCode(...b));
+      const r = await fetch('api.php?a=foto_hochladen', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: JSON.stringify({ id: crypto.randomUUID(), ort_id: crypto.randomUUID(), bild }) });
+      return [r.status, (await r.json()).fehler];
+    });
+    pruefe(bombe[0] === 400 && /zu gross|nicht gelesen/.test(bombe[1]), `Riesenbild wird vor dem Entpacken abgelehnt («${bombe[1]}»)`);
+
+    // Verlorenes Gerät: Nach «überall sonst abmelden» (Abschnitt 20) gelten Kurzbefehl und Kalender-Abo nicht mehr
+    const alterKurzbefehl = await fetch(`${BASIS}/api.php?a=eingang_neu`, { method: 'POST', headers: { Authorization: schluessel, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'nach Verlust' }) });
+    pruefe(alterKurzbefehl.status === 401, 'Kurzbefehl-Schlüssel nach «überall abmelden» ungültig');
+    pruefe((await fetch(kalUrl)).status === 401, 'Kalender-Abo nach «überall abmelden» ungültig');
+    const teilenPerAdresse = await fetch(`${BASIS}/api.php?a=eingang_neu&t=irgendwas-irgendwas-irgendwas`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: JSON.stringify({ text: 'x' }) });
+    pruefe(teilenPerAdresse.status === 401, 'Teilen-Schlüssel wird nicht aus der Adresse gelesen');
+    // Treffen: Wer Datum oder Ort ändert, wird zum Vorschlagenden und kann nicht selbst bestätigen
+    const umgehen = await marcel.evaluate(async () => {
+      const post = (a, d) => fetch('api.php?a=' + a, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: JSON.stringify(d) });
+      const st = await (await fetch('api.php?a=stand')).json();
+      const t = st.treffen.find((x) => x.status === 'bestaetigt');
+      await post('speichern', { art: 'treffen', daten: { ...t, von: '2027-10-12', bis: '2027-10-20' } });
+      const nachher = (await (await fetch('api.php?a=stand')).json()).treffen.find((x) => x.id === t.id);
+      const selbst = (await post('treffen_status', { id: t.id, status: 'bestaetigt' })).status;
+      return [nachher.status, nachher.vorgeschlagen_von === st.ich.id, selbst];
+    });
+    pruefe(umgehen[0] === 'vorgeschlagen' && umgehen[1] && umgehen[2] === 403, 'Geändertes Treffen muss die andere Person neu bestätigen');
+    const komisch = await fetch(`${BASIS}/api.php?a=fest_info&k[]=x`);
+    pruefe(komisch.status === 410 && (await komisch.text()).startsWith('{'), 'Seltsame Eingaben ergeben eine saubere Antwort ohne Fehlertext');
+    const fotoDoppelt = await marcel.evaluate(async () => {
+      const st = await (await fetch('api.php?a=stand')).json();
+      const o = st.orte.find((x) => x.fotos.length);
+      const c = document.createElement('canvas'); c.width = 10; c.height = 10;
+      const r = await fetch('api.php?a=foto_hochladen', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: JSON.stringify({ id: o.fotos[0], ort_id: o.id, bild: c.toDataURL('image/jpeg') }) });
+      const bild = await fetch('api.php?a=foto&id=' + o.fotos[0], { cache: 'no-store' });
+      return [r.status, (await bild.blob()).size];
+    });
+    pruefe(fotoDoppelt[0] === 200 && fotoDoppelt[1] > 2000, 'Bestehende Fotos lassen sich nicht überschreiben');
+
+    for (const p of [admin, marcel, partnerin, gast, pc]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
   } catch (e) {
     fehler++;
     console.log('ABBRUCH:', e.message);

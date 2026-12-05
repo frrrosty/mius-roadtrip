@@ -6,7 +6,8 @@ require_once __DIR__ . '/webauthn/WebAuthn.php';
 
 use lbuchs\WebAuthn\WebAuthn;
 
-const SITZUNG_COOKIE = 'rp_sitzung';
+// Mit HTTPS als __Host-Cookie: Andere Subdomains von mius.ch können es dann nicht unterschieben.
+define('SITZUNG_COOKIE', cfg('cookie_secure') ? '__Host-rp_sitzung' : 'rp_sitzung');
 const SITZUNG_TAGE = 365;
 
 function webauthn(): WebAuthn {
@@ -42,6 +43,7 @@ function setze_cookie(string $wert, int $ablauf): void {
 }
 
 function sitzung_starten(string $userId): void {
+    db()->prepare('DELETE FROM sitzungen WHERE ablauf < ?')->execute([time()]);
     $t = token();
     $ablauf = time() + SITZUNG_TAGE * 86400;
     db()->prepare('INSERT INTO sitzungen (hash, user_id, ablauf, erstellt) VALUES (?,?,?,?)')
@@ -63,6 +65,10 @@ function braucht_admin(): array {
 
 function challenge_speichern(string $bin, string $zweck, ?string $userId): string {
     db()->prepare('DELETE FROM challenges WHERE ablauf < ?')->execute([time()]);
+    // Obergrenze: unangemeldete Anfragen können die Tabelle sonst beliebig füllen
+    if ((int)db()->query('SELECT COUNT(*) FROM challenges')->fetchColumn() > 500) {
+        db()->exec('DELETE FROM challenges WHERE id IN (SELECT id FROM challenges ORDER BY ablauf LIMIT 250)');
+    }
     $id = uuid();
     db()->prepare('INSERT INTO challenges (id, challenge, zweck, user_id, ablauf) VALUES (?,?,?,?,?)')
         ->execute([$id, bin2hex($bin), $zweck, $userId, time() + 300]);
@@ -80,6 +86,9 @@ function challenge_holen(string $id, string $zweck): array {
 }
 
 function einladung_erstellen(string $userId): string {
+    // Pro Person gilt immer nur der neueste Link. Ein verschickter, nicht benutzter Link wird so mit einem neuen ungültig.
+    db()->prepare('DELETE FROM einladungen WHERE user_id = ? AND benutzt = 0')->execute([$userId]);
+    db()->prepare('DELETE FROM einladungen WHERE ablauf < ?')->execute([time() - 30 * 86400]);
     $t = token();
     db()->prepare('INSERT INTO einladungen (hash, user_id, ablauf) VALUES (?,?,?)')
         ->execute([th($t), $userId, time() + 14 * 86400]);
@@ -120,11 +129,13 @@ function a_einrichten(): void {
 }
 
 function a_einladung_info(): void {
+    begrenzen('einladung', 60, 600);
     $row = einladung_pruefen((string)(eingabe()['einladung'] ?? ''));
     antwort(['name' => $row['name']]);
 }
 
 function a_registrieren_start(): void {
+    begrenzen('registrieren', 30, 600);
     $row = einladung_pruefen((string)(eingabe()['einladung'] ?? ''));
     $st = db()->prepare('SELECT id FROM credentials WHERE user_id = ?');
     $st->execute([$row['user_id']]);
@@ -152,14 +163,21 @@ function a_registrieren_ende(): void {
     } catch (Throwable $e) {
         fehler('Das Einrichten hat nicht geklappt. Bitte nochmals versuchen.', 400);
     }
+    origin_pruefen((string)($in['clientDataJSON'] ?? ''));
+    // Einladung atomar verbrauchen: Zwei gleichzeitige Anfragen ergeben nicht zwei Schlüssel
+    db()->beginTransaction();
+    $st = db()->prepare('UPDATE einladungen SET benutzt = 1 WHERE hash = ? AND benutzt = 0');
+    $st->execute([$row['hash']]);
+    if ($st->rowCount() !== 1) { db()->rollBack(); fehler('Dieser Einladungslink wurde schon benutzt.', 410); }
     db()->prepare('INSERT INTO credentials (id, user_id, public_key, zaehler, erstellt) VALUES (?,?,?,?,?)')
         ->execute([b64u_enc($data->credentialId), $row['user_id'], $data->credentialPublicKey, (int)$data->signatureCounter, jetzt()]);
-    db()->prepare('UPDATE einladungen SET benutzt = 1 WHERE hash = ?')->execute([$row['hash']]);
+    db()->commit();
     sitzung_starten($row['user_id']);
     antwort(['ok' => true]);
 }
 
 function a_anmelden_start(): void {
+    begrenzen('anmelden', 60, 600);
     $wa = webauthn();
     $args = $wa->getGetArgs([], 120, true, true, true, true, true, 'required');
     $cid = challenge_speichern($wa->getChallenge()->getBinaryString(), 'login', null);
@@ -186,6 +204,7 @@ function a_anmelden_ende(): void {
     } catch (Throwable $e) {
         fehler('Anmeldung fehlgeschlagen. Bitte nochmals versuchen.', 401);
     }
+    origin_pruefen((string)($in['clientDataJSON'] ?? ''));
     $zaehler = $wa->getSignatureCounter() ?? 0;
     db()->prepare('UPDATE credentials SET zaehler = ?, zuletzt = ? WHERE id = ?')->execute([(int)$zaehler, jetzt(), $credId]);
     sitzung_starten($cred['user_id']);
@@ -203,7 +222,7 @@ function a_abmelden(): void {
 
 function a_zugaenge(): void {
     braucht_admin();
-    $users = db()->query('SELECT id, name, rolle, aktiv, erstellt FROM users ORDER BY erstellt')->fetchAll();
+    $users = db()->query('SELECT id, name, rolle, aktiv, erstellt FROM users ORDER BY aktiv DESC, erstellt')->fetchAll();
     foreach ($users as &$u) {
         $st = db()->prepare('SELECT id, erstellt, zuletzt FROM credentials WHERE user_id = ?');
         $st->execute([$u['id']]);
@@ -239,10 +258,17 @@ function a_schluessel_entfernen(): void {
     $st->execute([$id]);
     $c = $st->fetch();
     if (!$c) fehler('Unbekannter Schlüssel.', 404);
+    if ($c['user_id'] === $admin['id']) {
+        $st = db()->prepare('SELECT COUNT(*) FROM credentials WHERE user_id = ?');
+        $st->execute([$admin['id']]);
+        if ((int)$st->fetchColumn() <= 1) fehler('Das ist dein einziger Schlüssel. Ohne ihn kämst du nicht mehr hinein.', 409);
+    }
     db()->prepare('DELETE FROM credentials WHERE id = ?')->execute([$id]);
     if ($c['user_id'] !== $admin['id']) {
         // Alle Sitzungen dieser Person beenden, damit ein verlorenes Handy keinen Zugriff mehr hat
         db()->prepare('DELETE FROM sitzungen WHERE user_id = ?')->execute([$c['user_id']]);
+        // Auch Kurzbefehl und Kalender-Abo: Ein verlorenes Gerät soll gar nichts mehr lesen können
+        db()->prepare('DELETE FROM schluessel WHERE user_id = ?')->execute([$c['user_id']]);
     }
     antwort(['ok' => true]);
 }
@@ -253,7 +279,8 @@ function persoenlicher_schluessel(string $art): ?array {
     $t = '';
     $h = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     if (preg_match('/^Bearer\s+(\S+)$/i', $h, $m)) $t = $m[1];
-    if ($t === '' && isset($_GET['t'])) $t = (string)$_GET['t'];
+    // In der Adresse nur für das Kalender-Abo (dort geht es nicht anders); Adressen landen in Protokollen
+    if ($t === '' && $art === 'kalender' && isset($_GET['t']) && is_string($_GET['t'])) $t = $_GET['t'];
     if ($t === '' || strlen($t) < 20) return null;
     $st = db()->prepare('SELECT u.* FROM schluessel s JOIN users u ON u.id = s.user_id WHERE s.hash = ? AND s.art = ? AND u.aktiv = 1');
     $st->execute([th($t), $art]);
@@ -277,4 +304,75 @@ function a_schluessel_status(): void {
     $out = [];
     foreach ($st->fetchAll() as $r) $out[$r['art']] = $r['erstellt'];
     antwort(['schluessel' => $out]);
+}
+
+// ---------- Eigene Geräte und Zugänge ----------
+
+/** Link für ein weiteres eigenes Gerät, z. B. den Windows-PC neben dem iPhone. */
+function a_einladung_eigen(): void {
+    $u = braucht_user();
+    antwort(['einladung' => einladung_erstellen($u['id'])]);
+}
+
+function a_meine_geraete(): void {
+    $u = braucht_user();
+    $st = db()->prepare('SELECT id, erstellt, zuletzt FROM credentials WHERE user_id = ? ORDER BY erstellt');
+    $st->execute([$u['id']]);
+    antwort(['geraete' => array_map(fn($c) => ['id' => $c['id'], 'erstellt' => $c['erstellt'], 'zuletzt' => $c['zuletzt']], $st->fetchAll())]);
+}
+
+function a_geraet_entfernen(): void {
+    $u = braucht_user();
+    $id = (string)(eingabe()['id'] ?? '');
+    $st = db()->prepare('SELECT COUNT(*) FROM credentials WHERE user_id = ?');
+    $st->execute([$u['id']]);
+    if ((int)$st->fetchColumn() <= 1) fehler('Das ist dein einziger Schlüssel. Ohne ihn kämst du nicht mehr hinein.', 409);
+    $st = db()->prepare('DELETE FROM credentials WHERE id = ? AND user_id = ?');
+    $st->execute([$id, $u['id']]);
+    if (!$st->rowCount()) fehler('Unbekannter Schlüssel.', 404);
+    andere_zugriffe_beenden($u['id']);
+    antwort(['ok' => true]);
+}
+
+/** Alle Sitzungen beenden, z. B. nach dem Verlust eines Geräts. Die aktuelle bleibt bestehen. */
+function a_ueberall_abmelden(): void {
+    $u = braucht_user();
+    andere_zugriffe_beenden($u['id']);
+    antwort(['ok' => true]);
+}
+
+/** Beendet alle anderen Sitzungen dieser Person und macht Kurzbefehl und Kalender-Abo ungültig. */
+function andere_zugriffe_beenden(string $userId): void {
+    $t = (string)($_COOKIE[SITZUNG_COOKIE] ?? '');
+    db()->prepare('DELETE FROM sitzungen WHERE user_id = ? AND hash != ?')->execute([$userId, th($t)]);
+    db()->prepare('DELETE FROM schluessel WHERE user_id = ?')->execute([$userId]);
+}
+
+function a_zugang_aendern(): void {
+    $admin = braucht_admin();
+    $in = eingabe();
+    $id = (string)($in['id'] ?? '');
+    $st = db()->prepare('SELECT * FROM users WHERE id = ?');
+    $st->execute([$id]);
+    $ziel = $st->fetch();
+    if (!$ziel) fehler('Unbekannter Zugang.', 404);
+    $name = txt($in['name'] ?? $ziel['name'], 60) ?: $ziel['name'];
+    $rolle = in_array($in['rolle'] ?? '', ['reisender', 'partnerin', 'admin'], true) ? $in['rolle'] : $ziel['rolle'];
+    $aktiv = array_key_exists('aktiv', $in) ? (int)!empty($in['aktiv']) : (int)$ziel['aktiv'];
+    if ($id === $admin['id'] && (!$aktiv || $rolle !== 'admin')) fehler('Den eigenen Verwalter-Zugang kannst du nicht abschalten.', 409);
+    db()->prepare('UPDATE users SET name = ?, rolle = ?, aktiv = ? WHERE id = ?')->execute([$name, $rolle, $aktiv, $id]);
+    if (!$aktiv) {
+        // Abgeschaltet heisst: sofort draussen, auch Kurzbefehl und Kalender-Abo
+        foreach (['sitzungen', 'schluessel', 'einladungen'] as $t) db()->prepare("DELETE FROM $t WHERE user_id = ?")->execute([$id]);
+    }
+    antwort(['ok' => true]);
+}
+
+/** Zusätzlich zur Bibliothek: Die Anfrage muss genau von unserer Adresse kommen, nicht von einer Subdomain. */
+function origin_pruefen(string $clientDataB64): void {
+    $cd = json_decode(b64u_dec($clientDataB64), true);
+    $origin = is_array($cd) ? (string)($cd['origin'] ?? '') : '';
+    $rp = (string)cfg('rp_id');
+    $ok = $rp === 'localhost' ? (bool)preg_match('#^https?://localhost(:\d+)?$#', $origin) : $origin === "https://$rp";
+    if (!$ok) fehler('Anmeldung von einer fremden Adresse abgelehnt.', 400);
 }
