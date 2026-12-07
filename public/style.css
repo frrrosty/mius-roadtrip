@@ -239,3 +239,14 @@ details.land ul { margin: 4px 0; padding-left: 20px; }
 .kennzahl strong { font-size: 1.6rem; color: var(--petrol-dunkel); }
 .kennzahl span { color: var(--text-leise); font-size: 0.9rem; }
 .qr.klein-qr { width: 180px; image-rendering: pixelated; display: block; margin: 10px auto 0; }
+
+/* 0.4.0: Heute, Tour-Wetter */
+.heute-karte { background: var(--weiss); border-radius: var(--radius); padding: 14px; margin: 12px 0; display: flex; flex-direction: column; gap: 4px; }
+.heute-karte small { color: var(--text-leise); }
+.heute-ort { font-size: 1.35rem; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+.heute-karte .wetter h2 { display: none; }
+.schnell { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.schnell .kachel { text-decoration: none; min-height: 84px; }
+.stopp-wetter { margin-left: auto; white-space: nowrap; font-weight: 600; color: var(--text-leise); }
+.inhalt > .zeile { margin: 8px 0; }
+.tab { font-size: 0.75rem; }

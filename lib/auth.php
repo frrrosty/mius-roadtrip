@@ -184,9 +184,9 @@ function a_anmelden_start(): void {
     antwort(['challenge_id' => $cid, 'optionen' => $args]);
 }
 
-function a_anmelden_ende(): void {
-    $in = eingabe();
-    $ch = challenge_holen((string)($in['challenge_id'] ?? ''), 'login');
+/** Prüft eine Passkey-Antwort (Anmeldung oder Bestätigung) und gibt die gespeicherten Schlüsseldaten zurück. */
+function passkey_pruefen(array $in, string $zweck): array {
+    $ch = challenge_holen((string)($in['challenge_id'] ?? ''), $zweck);
     $credId = (string)($in['id'] ?? '');
     if (!preg_match('/^[A-Za-z0-9_-]{16,700}$/', $credId)) fehler('Anmeldung fehlgeschlagen.', 401);
     $st = db()->prepare('SELECT c.*, u.aktiv FROM credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?');
@@ -202,13 +202,52 @@ function a_anmelden_ende(): void {
             $cred['public_key'], hex2bin($ch['challenge']), (int)$cred['zaehler'], true
         );
     } catch (Throwable $e) {
-        fehler('Anmeldung fehlgeschlagen. Bitte nochmals versuchen.', 401);
+        fehler('Das hat nicht geklappt. Bitte nochmals versuchen.', 401);
     }
     origin_pruefen((string)($in['clientDataJSON'] ?? ''));
     $zaehler = $wa->getSignatureCounter() ?? 0;
     db()->prepare('UPDATE credentials SET zaehler = ?, zuletzt = ? WHERE id = ?')->execute([(int)$zaehler, jetzt(), $credId]);
+    return $cred;
+}
+
+function a_anmelden_ende(): void {
+    $cred = passkey_pruefen(eingabe(), 'login');
     sitzung_starten($cred['user_id']);
     antwort(['ok' => true]);
+}
+
+// ---------- Bestätigung mit Face ID vor heiklen Aktionen ----------
+// Wer kurz ein entsperrtes Handy in der Hand hat, soll damit kein eigenes Gerät dauerhaft hinzufügen können.
+
+function a_bestaetigen_start(): void {
+    $u = braucht_user();
+    $st = db()->prepare('SELECT id FROM credentials WHERE user_id = ?');
+    $st->execute([$u['id']]);
+    $ids = array_map(fn($r) => b64u_dec($r['id']), $st->fetchAll());
+    $wa = webauthn();
+    $args = $wa->getGetArgs($ids, 120, true, true, true, true, true, 'required');
+    $cid = challenge_speichern($wa->getChallenge()->getBinaryString(), 'stepup', $u['id']);
+    antwort(['challenge_id' => $cid, 'optionen' => $args]);
+}
+
+function a_bestaetigen_ende(): void {
+    $u = braucht_user();
+    $cred = passkey_pruefen(eingabe(), 'stepup');
+    if ($cred['user_id'] !== $u['id']) fehler('Das ist nicht dein Schlüssel.', 403);
+    // Einmal-Marke, fünf Minuten gültig, an diese Person gebunden
+    $t = token();
+    challenge_speichern(th($t), 'bestaetigt', $u['id']);
+    antwort(['bestaetigung' => $t]);
+}
+
+function bestaetigung_verlangen(array $u): void {
+    $t = (string)(eingabe()['bestaetigung'] ?? '');
+    if ($t === '') fehler('Bitte zuerst mit Face ID bestätigen.', 403);
+    $st = db()->prepare("SELECT id FROM challenges WHERE zweck = 'bestaetigt' AND user_id = ? AND challenge = ? AND ablauf >= ?");
+    $st->execute([$u['id'], bin2hex(th($t)), time()]);
+    $id = $st->fetchColumn();
+    if (!$id) fehler('Die Bestätigung ist abgelaufen. Bitte nochmals bestätigen.', 403);
+    db()->prepare('DELETE FROM challenges WHERE id = ?')->execute([$id]);
 }
 
 function a_abmelden(): void {
@@ -311,6 +350,7 @@ function a_schluessel_status(): void {
 /** Link für ein weiteres eigenes Gerät, z. B. den Windows-PC neben dem iPhone. */
 function a_einladung_eigen(): void {
     $u = braucht_user();
+    bestaetigung_verlangen($u);
     antwort(['einladung' => einladung_erstellen($u['id'])]);
 }
 
@@ -323,6 +363,7 @@ function a_meine_geraete(): void {
 
 function a_geraet_entfernen(): void {
     $u = braucht_user();
+    bestaetigung_verlangen($u);
     $id = (string)(eingabe()['id'] ?? '');
     $st = db()->prepare('SELECT COUNT(*) FROM credentials WHERE user_id = ?');
     $st->execute([$u['id']]);

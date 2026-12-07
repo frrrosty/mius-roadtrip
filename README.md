@@ -1,6 +1,6 @@
 # mius-roadtrip
 
-Reise-App für Marcel unter https://roadtrip.mius.ch, Version 0.3.0.
+Reise-App für Marcel unter https://roadtrip.mius.ch, Version 0.4.0.
 
 Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nach ihren freien Tagen abmachen. Konzept und Entstehung: Idee «Camper-Reiseplaner» im Repo [frrrosty/mius-WebAppPlanmning](https://github.com/frrrosty/mius-WebAppPlanmning/blob/main/ideen/camper-reiseplaner.md).
 
@@ -14,6 +14,7 @@ Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nac
 - **DAU-sicher**: grosse Knöpfe und Schrift, Rückfragen vor dem Löschen, «Rückgängig», Papierkorb, Warnung vor ungespeicherten Änderungen, verständliche Fehlermeldungen mit Name und Telefon des Helfers.
 - **Ohne Internet**: App startet offline, Einträge werden in einer Warteschlange gesammelt und später gesendet (ohne Doppelte). Zuletzt gesehene Kartenausschnitte bleiben erhalten.
 - **Sicherung**: alle Daten als JSON, Orte als GPX.
+- **Neu in 0.4.0**: Startseite «Heute» (wo laut Plan, nächster Halt, nächstes Treffen, offene Bestätigungen, Schnell erfassen). Wetter bei Tour-Stopps der nächsten 16 Tage. Verwalter-Werkzeug «Test und Übergabe»: Beispieldaten anlegen und vor der Übergabe alles zurücksetzen (mit Sicherung). Weiteres Gerät, Gerät entfernen und Zurücksetzen verlangen eine Bestätigung mit Face ID. Testanleitung: `TESTPLAN.md`.
 - **Neu in 0.3.0**: Wetter für jeden Ort und jedes Treffen (Open-Meteo, ohne Schlüssel). Stellplätze, Wasser und Entsorgung in 15 km Umkreis aus OpenStreetMap, mit einem Tipp als Ort merken. Ausgaben (Diesel, Maut, Stellplatz …) mit Summen pro Währung und Monat. Checklisten mit Vorlagen für den Marco Polo (Losfahren, Grenze, Wartung, Packliste). Tagebuch mit Text, Ort und Fotos. Länderinfos (Tempo, Maut, Umweltzonen) für 18 Länder. Reise in Zahlen. «Meine Geräte»: iPad oder Windows-PC selbst hinzufügen, verlorenes Gerät überall abmelden. Verwalter kann Zugänge umbenennen und abschalten. Sicherheitsaudit mit Korrekturen, siehe `SICHERHEIT.md`.
 - **Fest-QR-Code (neu in 0.2.0)**: Der Verwalter erstellt unter «Mehr › QR-Code fürs Fest» einen Code mit Titel, Text und Ablaufdatum und druckt ihn als A5-Karte. Gäste scannen ihn und schenken ohne Anmeldung einen Lieblingsort (mit Suche auf der Karte), ein paar Worte und auf Wunsch ein Foto. Die Orte landen mit Absender («Tipp von: Tante Rosmarie (Fest zum 60.)») in der Ortsliste, alles zusammen im «Gästebuch vom Fest». Schutz: geheimer Schlüssel im Code, nach dem Ablaufdatum geschlossen, jederzeit sofort schliessbar oder neu erstellbar, Mengenbegrenzung, Einträge löschbar (Papierkorb).
 
@@ -46,7 +47,7 @@ RP_CONFIG=/pfad/zu/test-config.php php -S localhost:8080 -t public
 node tests/e2e.js http://localhost:8080
 ```
 
-Der Test spielt drei Personen mit simuliertem iPhone und virtuellem Passkey durch: Einrichtung, Einladungen, Orte mit Foto, Tour, Teilen per Kurzbefehl, freie Tage, Treffen vorschlagen und bestätigen, Kalender, Papierkorb, Offline, An- und Abmelden, Sicherheitsprüfungen, Export. Seit 0.2.0 kommt das Fest dazu (Gästeseite, Druckkarte, Ablauf, Gästebuch). Stand 2026-12-05: 102 von 102 Prüfungen bestanden (inklusive Wetter, Stellplätze, Ausgaben, Checklisten, Tagebuch, weiteres Gerät, Zugänge verwalten und Sicherheitskorrekturen). Die Testkonfiguration braucht `setup_key => 'test-einrichtung-123456'`.
+Der Test spielt drei Personen mit simuliertem iPhone und virtuellem Passkey durch: Einrichtung, Einladungen, Orte mit Foto, Tour, Teilen per Kurzbefehl, freie Tage, Treffen vorschlagen und bestätigen, Kalender, Papierkorb, Offline, An- und Abmelden, Sicherheitsprüfungen, Export. Seit 0.2.0 kommt das Fest dazu (Gästeseite, Druckkarte, Ablauf, Gästebuch). Stand 2026-12-07: 113 von 113 Prüfungen bestanden (inklusive Heute, Wetter, Stellplätze, Ausgaben, Checklisten, Tagebuch, weiteres Gerät mit Face-ID-Bestätigung, Zugänge verwalten, Test und Übergabe, Sicherheitskorrekturen). Die Testkonfiguration braucht `setup_key => 'test-einrichtung-123456'`.
 
 ## Aufschalten auf roadtrip.mius.ch (Hostpoint)
 

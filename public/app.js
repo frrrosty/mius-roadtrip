@@ -325,7 +325,7 @@ async function zeigeAnmeldung() {
         authenticatorData: b64u.zu(cred.response.authenticatorData),
         signature: b64u.zu(cred.response.signature),
       });
-      location.hash = '#/orte';
+      location.hash = '#/heute';
       await starten();
     } catch (e) {
       meldung.textContent = e.netz ? 'Keine Verbindung. Zum Anmelden braucht es einmal Internet.' : passkeyFehler(e);
@@ -407,7 +407,7 @@ async function zeigeEinladung(token) {
 // ---------- Rahmen der App ----------
 
 const TABS = [
-  ['orte', '📍', 'Orte'], ['touren', '🗺️', 'Touren'], ['treffen', '💞', 'Treffen'], ['eingang', '📥', 'Eingang'], ['mehr', '☰', 'Mehr'],
+  ['heute', '🏠', 'Heute'], ['orte', '📍', 'Orte'], ['touren', '🗺️', 'Touren'], ['treffen', '💞', 'Treffen'], ['eingang', '📥', 'Eingang'], ['mehr', '☰', 'Mehr'],
 ];
 
 function rahmen() {
@@ -431,7 +431,7 @@ async function starten() {
   if (r === 'offline' && !S.ich) return zeigeAnmeldung();
   document.title = S.einstellungen?.app_name || 'Reiseplaner';
   statusLeiste();
-  if (!location.hash || location.hash === '#' || location.hash === '#/') location.hash = '#/orte';
+  if (!location.hash || location.hash === '#' || location.hash === '#/') location.hash = '#/heute';
   zeichnen();
   wegschicken();
 }
@@ -470,6 +470,7 @@ function zeichnen() {
   const p = new URLSearchParams(abfrage || '');
   const [teil, id] = pfad.split('/');
   const ansichten = {
+    heute: ansichtHeute, 'test-uebergabe': ansichtTestUebergabe,
     orte: () => ansichtOrte(p), ort: () => ansichtOrt(id), 'ort-neu': () => formularOrt(null, p), 'ort-bearbeiten': () => formularOrt(id, p),
     touren: ansichtTouren, tour: () => ansichtTour(id),
     treffen: ansichtTreffen, 'treffen-detail': () => ansichtTreffenDetail(id), 'treffen-neu': () => formularTreffen(null, p), 'treffen-bearbeiten': () => formularTreffen(id, p),
@@ -872,7 +873,8 @@ function ansichtTour(id) {
     zeilen.push(h('li', { class: 'stopp' },
       h('div', { class: 'stopp-kopf' },
         h('span', { class: 'stopp-nr' }, String(i + 1)),
-        o ? h('a', { href: `#/ort/${o.id}`, class: 'stopp-name' }, `${(KATEGORIEN[o.kategorie] || KATEGORIEN.sonstiges)[0]} ${o.titel}`) : h('span', null, '(gelöschter Ort)')),
+        o ? h('a', { href: `#/ort/${o.id}`, class: 'stopp-name' }, `${(KATEGORIEN[o.kategorie] || KATEGORIEN.sonstiges)[0]} ${o.titel}`) : h('span', null, '(gelöschter Ort)'),
+        stoppWetter(o, s.datum)),
       h('div', { class: 'stopp-felder' },
         h('label', null, 'Ankunft', h('input', { type: 'date', value: s.datum || '', onchange: (e) => { s.datum = e.target.value || null; speichern(); } })),
         h('label', null, 'Nächte', h('input', { type: 'number', min: 0, max: 60, inputmode: 'numeric', value: s.naechte || 0, onchange: (e) => { s.naechte = Math.max(0, Math.min(60, +e.target.value || 0)); speichern(); } }))),
@@ -910,6 +912,19 @@ function ansichtTour(id) {
       k.fitBounds(L.latLngBounds(koords.map((o) => [o.lat, o.lng])).pad(0.25), { maxZoom: 10 });
     }
   }
+}
+
+/** Kleines Wetter-Symbol bei einem Stopp, wenn das Datum in den nächsten 16 Tagen liegt. */
+function stoppWetter(o, datum) {
+  if (!hatKoord(o) || !datum || datum < heute() || tageZwischen(heute(), datum) > 15) return null;
+  const el = h('span', { class: 'stopp-wetter' });
+  wetterHolen(o.lat, o.lng).then((tage) => {
+    const t = tage.find((x) => x.datum === datum);
+    if (!t) return;
+    const [ic, txt] = WETTER[t.code] || ['🌡️', ''];
+    el.replaceChildren(h('span', { 'aria-label': txt, title: txt }, ic), ` ${Math.round(t.max)}°`);
+  }).catch(() => {});
+  return el;
 }
 
 function treffenZeileTour(m) {
@@ -1224,6 +1239,7 @@ function ansichtMehr() {
       aktiv(S.gaeste).length ? link('#/gaestebuch', '🎉', 'Gästebuch vom Fest', `${aktiv(S.gaeste).length} Einträge`) : null,
       link('#/papierkorb', '🗑️', 'Papierkorb', 'Gelöschtes zurückholen'),
       S.ich.rolle === 'admin' ? link('#/fest', '🔳', 'QR-Code fürs Fest', 'Gäste schenken Reisetipps ohne Anmeldung') : null,
+      S.ich.rolle === 'admin' ? link('#/test-uebergabe', '🧪', 'Test und Übergabe', 'Beispieldaten, vor der Übergabe zurücksetzen') : null,
       S.ich.rolle === 'admin' ? link('#/zugaenge', '🔑', 'Zugänge verwalten', 'Einladungen und Schlüssel') : null,
       link('#/hilfe', '❓', 'Hilfe')),
     h('button', { class: 'knopf gross leise', onclick: async () => {
@@ -1476,7 +1492,7 @@ function ansichtWillkommen() {
         h('li', null, 'Etwas nach unten wischen und «Zum Home-Bildschirm» wählen.'),
         h('li', null, 'Oben rechts «Hinzufügen» tippen.'),
         h('li', null, 'Die App ab jetzt immer über das neue Symbol öffnen und dort einmal mit Face ID anmelden.'))) : null,
-    h('a', { class: 'knopf gross haupt', href: '#/orte' }, 'Los geht’s'));
+    h('a', { class: 'knopf gross haupt', href: '#/heute' }, 'Los geht’s'));
 }
 
 // ---------- Wetter (Open-Meteo, ohne Schlüssel) ----------
@@ -1804,23 +1820,25 @@ function ansichtStatistik() {
 // ---------- Eigene Geräte ----------
 
 async function ansichtGeraete() {
+  bestaetigungVorbereiten();
   seite('Meine Geräte', { zurueck: '#/mehr', tab: 'mehr' }, h('p', null, 'Wird geladen …'));
   let geraete;
   try { geraete = (await api('meine_geraete')).geraete; } catch (e) { return seite('Meine Geräte', { zurueck: '#/mehr', tab: 'mehr' }, h('p', { class: 'meldung' }, e.message)); }
   const ausgabe = h('div', { id: 'geraet-ausgabe' });
   seite('Meine Geräte', { zurueck: '#/mehr', tab: 'mehr' },
-    h('p', null, 'Jedes Gerät hat seinen eigenen Schlüssel: das iPhone, das iPad oder der Windows-PC mit Windows Hello. So meldest du dich überall ohne Passwort an.'),
+    h('p', null, 'Jedes Gerät hat seinen eigenen Schlüssel: das iPhone, das iPad oder der Windows-PC mit Windows Hello. So meldest du dich überall ohne Passwort an. Zum Hinzufügen oder Entfernen fragt die App zur Sicherheit nochmals nach Face ID.'),
     h('ul', { class: 'liste' }, geraete.map((g, i) => h('li', { class: 'zeile' },
       h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '🔑'),
       h('span', { class: 'zeile-text' }, h('strong', null, `Schlüssel ${i + 1}`),
         h('small', null, `eingerichtet ${new Date(g.erstellt).toLocaleDateString('de-CH')}${g.zuletzt ? ', zuletzt benutzt ' + new Date(g.zuletzt).toLocaleDateString('de-CH') : ''}`)),
       geraete.length > 1 ? h('button', { class: 'knopf klein rot-text', onclick: async () => {
         if (!(await frage('Diesen Schlüssel entfernen? Das Gerät, zu dem er gehört, kann sich danach nicht mehr anmelden. Alle anderen Geräte werden abgemeldet, Kurzbefehl und Kalender-Abo hören auf.', 'Entfernen', 'Behalten', true))) return;
-        try { await api('geraet_entfernen', { id: g.id }); hinweis('Entfernt.'); ansichtGeraete(); } catch (e) { hinweis(e.message, 'fehler'); }
+        try { const bestaetigung = await mitFaceIdBestaetigen(); await api('geraet_entfernen', { id: g.id, bestaetigung }); hinweis('Entfernt.'); ansichtGeraete(); } catch (e) { hinweis(e.message, 'fehler'); }
       } }, 'Entfernen') : null))),
     h('button', { class: 'knopf gross haupt', id: 'geraet-neu', onclick: async () => {
       try {
-        const t = (await api('einladung_eigen')).einladung;
+        const bestaetigung = await mitFaceIdBestaetigen();
+        const t = (await api('einladung_eigen', { bestaetigung })).einladung;
         const url = `${basisUrl()}#einladung=${t}`;
         const bild = await qrBild(url, 6);
         ausgabe.replaceChildren(h('div', { class: 'hinweisbox wichtig' },
@@ -1850,6 +1868,123 @@ function eingabeFrage(text, wert = '') {
     document.body.appendChild(m);
     setTimeout(() => feld.focus(), 30);
   });
+}
+
+// ---------- Heute ----------
+
+function ansichtHeute() {
+  const h0 = heute();
+  const stunde = new Date().getHours();
+  const gruss = stunde < 11 ? 'Guten Morgen' : stunde < 18 ? 'Hallo' : 'Guten Abend';
+  const wo = woAm(h0);
+  const hier = wo && (wo.genau || wo.vorher) ? wo : null;
+  // Nächster Halt nach heute, über alle Touren
+  const kommende = [];
+  for (const t of aktiv(S.touren)) for (const s of t.stopps) {
+    const o = ortVon(s.ort_id);
+    if (s.datum && s.datum > h0 && o && !o.geloescht) kommende.push({ ...s, ort: o, tour: t });
+  }
+  kommende.sort((a, b) => a.datum.localeCompare(b.datum));
+  const naechster = kommende[0];
+  const treffen = aktiv(S.treffen).filter((t) => (t.bis || t.von) >= h0 && !['abgesagt', 'erledigt'].includes(t.status)).sort((a, b) => a.von.localeCompare(b.von));
+  const offen = treffen.filter((t) => t.status === 'vorgeschlagen' && t.vorgeschlagen_von !== S.ich.id);
+  const naechstesTreffen = treffen[0];
+  const eingang = (S.eingang || []).length;
+  const tageBis = (d) => { const n = tageZwischen(h0, d); return n <= 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} Tagen`; };
+
+  seite(`${gruss}, ${S.ich.name}!`, { tab: 'heute' },
+    h('p', { class: 'etikett' }, new Date().toLocaleDateString('de-CH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })),
+    offen.length ? h('div', { class: 'hinweisbox wichtig' }, h('strong', null, `${offen.length} ${offen.length === 1 ? 'Treffen wartet' : 'Treffen warten'} auf deine Bestätigung`),
+      offen.map((t) => h('a', { class: 'knopf gross haupt', href: `#/treffen-detail/${t.id}` }, `${t.titel}, ${datumText(t.von)}`))) : null,
+    hier ? h('div', { class: 'heute-karte' },
+      h('small', null, hier.genau ? 'Heute laut Plan' : 'Bald laut Plan'),
+      h('a', { class: 'heute-ort', href: `#/ort/${hier.ort.id}` }, `${(KATEGORIEN[hier.ort.kategorie] || KATEGORIEN.sonstiges)[0]} ${hier.ort.titel}`),
+      h('small', null, `Tour «${hier.tour.titel}»`),
+      wetterKarte(hier.ort, null, 3),
+      fahrLinks(hier.ort)) :
+      h('div', { class: 'heute-karte' }, h('p', null, 'Für heute ist kein Halt geplant.'),
+        h('a', { class: 'knopf', href: '#/touren' }, '🗺️ Touren ansehen')),
+    naechster && naechster.ort.id !== hier?.ort.id ? h('a', { class: 'zeile', href: `#/tour/${naechster.tour.id}` },
+      h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '➡️'),
+      h('span', { class: 'zeile-text' }, h('strong', null, `Nächster Halt: ${naechster.ort.titel}`),
+        h('small', null, `${datumText(naechster.datum)} (${tageBis(naechster.datum)})${hier && hatKoord(naechster.ort) ? ` · ca. ${strassenKm(hier.ort, naechster.ort)} km` : ''}`))) : null,
+    naechstesTreffen ? h('a', { class: 'zeile', href: `#/treffen-detail/${naechstesTreffen.id}` },
+      h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '💞'),
+      h('span', { class: 'zeile-text' }, h('strong', null, `Nächstes Treffen ${tageBis(naechstesTreffen.von)}`),
+        h('small', null, `${naechstesTreffen.titel} · ${spanneText(naechstesTreffen.von, naechstesTreffen.bis)} · ${TREFFEN_STATUS[naechstesTreffen.status]}`))) : null,
+    eingang ? h('a', { class: 'zeile', href: '#/eingang' },
+      h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '📥'),
+      h('span', { class: 'zeile-text' }, h('strong', null, `${eingang} ${eingang === 1 ? 'Idee' : 'Ideen'} im Eingang`), h('small', null, 'Geteilte Links zum Einordnen'))) : null,
+    h('h2', null, 'Schnell erfassen'),
+    h('div', { class: 'schnell' },
+      h('a', { class: 'kachel', href: '#/ort-neu' }, h('span', { 'aria-hidden': 'true' }, '📍'), 'Ort merken'),
+      h('a', { class: 'kachel', href: '#/tagebuch-neu' }, h('span', { 'aria-hidden': 'true' }, '📖'), 'Tagebuch'),
+      h('a', { class: 'kachel', href: '#/ausgabe-neu' }, h('span', { 'aria-hidden': 'true' }, '💶'), 'Ausgabe'),
+      h('a', { class: 'kachel', href: '#/checklisten' }, h('span', { 'aria-hidden': 'true' }, '☑️'), 'Checklisten')));
+}
+
+// ---------- Bestätigung mit Face ID ----------
+
+let bestaetigungOptionen = null;
+async function bestaetigungVorbereiten() {
+  try { bestaetigungOptionen = await api('bestaetigen_start'); } catch { bestaetigungOptionen = null; }
+}
+
+/** Fragt Face ID ab und gibt eine Einmal-Marke für eine heikle Aktion zurück. */
+async function mitFaceIdBestaetigen() {
+  if (!bestaetigungOptionen) await bestaetigungVorbereiten();
+  const o = bestaetigungOptionen; bestaetigungOptionen = null;
+  if (!o) throw new Error('Keine Verbindung.');
+  try {
+    const cred = await navigator.credentials.get(optionenUmwandeln(o.optionen));
+    const r = await api('bestaetigen_ende', {
+      challenge_id: o.challenge_id, id: b64u.zu(cred.rawId),
+      clientDataJSON: b64u.zu(cred.response.clientDataJSON),
+      authenticatorData: b64u.zu(cred.response.authenticatorData),
+      signature: b64u.zu(cred.response.signature),
+    });
+    return r.bestaetigung;
+  } catch (e) {
+    throw new Error(e.status ? e.message : passkeyFehler(e));
+  } finally {
+    bestaetigungVorbereiten();
+  }
+}
+
+// ---------- Test und Übergabe (nur Verwalter) ----------
+
+function ansichtTestUebergabe() {
+  bestaetigungVorbereiten();
+  const meldung = h('p', { class: 'meldung', role: 'alert' });
+  const wort = h('input', { id: 'reset-wort', type: 'text', autocomplete: 'off', placeholder: 'ZURÜCKSETZEN' });
+  const zugaenge = h('input', { id: 'reset-zugaenge', type: 'checkbox', checked: true });
+  seite('Test und Übergabe', { zurueck: '#/mehr', tab: 'mehr' },
+    h('h2', null, '1. Ausprobieren'),
+    h('p', null, 'Legt Beispiel-Orte, eine Tour in den nächsten Wochen, ein Treffen, Ausgaben, einen Tagebucheintrag und eine Idee im Eingang an. Alles beginnt mit «Beispiel», damit man es erkennt.'),
+    h('button', { class: 'knopf gross', id: 'beispiel-laden', onclick: async () => {
+      if (!(await frage('Beispieldaten anlegen?', 'Anlegen', 'Abbrechen'))) return;
+      try { await api('beispieldaten'); await aktualisieren(); hinweis('Beispieldaten angelegt. Schau unter «Heute», «Orte» und «Touren».'); location.hash = '#/heute'; } catch (e) { hinweis(e.message, 'fehler'); }
+    } }, '🧪 Beispieldaten anlegen'),
+    h('p', { class: 'klein' }, 'Tipp: Für Treffen eine zweite Person als «Partnerin» anlegen und deren Einladungslink in einem privaten Fenster oder auf dem zweiten Gerät öffnen.'),
+    h('h2', null, '2. Vor der Übergabe an Marcel zurücksetzen'),
+    h('p', null, 'Löscht alle Orte, Touren, Treffen, Ausgaben, Checklisten, das Tagebuch, den Eingang, Fotos und das Gästebuch. Vorher wird automatisch eine Sicherung angelegt. Dein eigener Zugang bleibt.'),
+    h('label', { class: 'haken' }, zugaenge, h('span', null, 'Auch alle anderen Zugänge entfernen (Testpersonen)')),
+    h('label', { for: 'reset-wort' }, 'Zur Sicherheit ZURÜCKSETZEN eintippen'), wort,
+    meldung,
+    h('button', { class: 'knopf gross rot', id: 'reset-los', onclick: async () => {
+      meldung.textContent = '';
+      if (wort.value.trim() !== 'ZURÜCKSETZEN') { meldung.textContent = 'Bitte genau ZURÜCKSETZEN eintippen.'; return; }
+      if (!(await frage('Wirklich alles zurücksetzen? Das lässt sich nur über die Sicherung auf dem Server rückgängig machen.', 'Ja, zurücksetzen', 'Abbrechen', true))) return;
+      try {
+        const bestaetigung = await mitFaceIdBestaetigen();
+        const r = await api('zuruecksetzen', { bestaetigung, wort: 'ZURÜCKSETZEN', zugaenge: zugaenge.checked });
+        warteschlange = []; sichern('warteschlange', []);
+        await aktualisieren();
+        hinweis(`Zurückgesetzt. Sicherung: ${r.sicherung}`);
+        location.hash = '#/heute';
+      } catch (e) { meldung.textContent = e.message; }
+    } }, 'Alles zurücksetzen'),
+    h('p', { class: 'klein' }, 'Danach: Zugänge für Marcel und seine Frau anlegen, QR-Code fürs Fest erstellen.'));
 }
 
 // ---------- Start ----------

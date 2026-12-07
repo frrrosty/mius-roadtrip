@@ -8,7 +8,7 @@ Unabhängige Durchsicht des ganzen Codes (Backend, Frontend, `.htaccess`, Deploy
 |---|---|---|---|
 | M1 | mittel | Nach dem Sperren eines Passkeys oder «überall abmelden» blieben Kurzbefehl-Schlüssel und Kalender-Abo gültig. Ein verlorenes Gerät hätte weiter Treffen (Aufenthaltsorte) lesen können. | Behoben: Sperren, Gerät entfernen und «überall abmelden» beenden auch alle anderen Sitzungen, Kurzbefehl und Kalender-Abo. Test vorhanden. |
 | M2 | mittel | Gästeseite: Fotos mit riesigen Abmessungen hätten ohne Anmeldung viel Speicher belegt, Fehlversuche wurden nicht gezählt. | Behoben: höchstens 2048 Pixel pro Seite, Masse werden vor dem Entpacken geprüft, jeder Versuch zählt (40 pro 10 Minuten und IP), Anfrage höchstens 3 MB. Test vorhanden. |
-| N1 | niedrig | Ein neues Gerät lässt sich mit einer bestehenden Sitzung ohne erneute Face-ID-Bestätigung hinzufügen. | Offen. Risiko nur, wenn jemand das entsperrte Handy in der Hand hat. Der Verwalter sieht unter «Zugänge» alle Schlüssel mit Datum. |
+| N1 | niedrig | Ein neues Gerät liess sich mit einer bestehenden Sitzung ohne erneute Face-ID-Bestätigung hinzufügen. | Behoben in 0.4.0: Weiteres Gerät hinzufügen, Gerät entfernen und «Test und Übergabe › Zurücksetzen» verlangen eine frische Bestätigung mit dem eigenen Passkey (Einmal-Marke, 5 Minuten gültig). Tests vorhanden. |
 | N2 | niedrig | Eine Einladung liess sich durch zwei gleichzeitige Anfragen zweimal einlösen. | Behoben: Einladung wird in einer Transaktion verbraucht. |
 | N3 | niedrig | Ein einzelnes Wagenrücklauf-Zeichen konnte im Kalender-Abo eine zusätzliche Zeile erzeugen. | Behoben: wird bei jeder Eingabe und im Kalender entfernt. |
 | N4 | niedrig | Unangemeldete Anfragen konnten die Anmelde-Challenges verdrängen. | Behoben: Begrenzung pro IP für Anmelden, Registrieren, Einladung und Gästeseite. |
@@ -28,6 +28,11 @@ Unabhängige Durchsicht des ganzen Codes (Backend, Frontend, `.htaccess`, Deploy
 
 Bestätigt ohne Befund: Berechtigungen jeder Aktion, CSRF-Schutz, SQL-Injection, Pfad-Traversal, XSS (alle Texte über `h()`), Sitzungs- und Token-Handling, Service Worker (cacht keine Daten), Deploy-Ablauf (Secrets nur in `produktion`, keine Einschleusung über Variablen).
 
+## Nachtrag 0.4.0 (7. Dezember 2026)
+
+- Neu: Verwalter-Werkzeug «Test und Übergabe». Zurücksetzen löscht alle Inhalte und auf Wunsch alle anderen Zugänge. Schutz: nur Verwalter, Kontrollwort, Bestätigung mit Face ID, vorher automatische Sicherung.
+- Neu: «Heute»-Ansicht, Wetter bei Tour-Stopps. Keine neuen externen Dienste.
+
 ## Daten, die die App nach aussen gibt
 
 - Kartenkacheln: OpenStreetMap (Ausschnitt und IP).
@@ -38,5 +43,4 @@ Bestätigt ohne Befund: Berechtigungen jeder Aktion, CSRF-Schutz, SQL-Injection,
 
 ## Beim nächsten Audit prüfen
 
-- Ob eine erneute Face-ID-Bestätigung vor «Weiteres Gerät hinzufügen» nötig ist (N1), sobald Marcel die App im Alltag nutzt.
 - Ob die Gästeseite nach dem Fest geschlossen wurde (Ablaufdatum).

@@ -128,6 +128,9 @@ async function ortMerken(page, titel, suche, kategorie) {
     await fremd.context_.close();
 
     await marcel.click('text=Los geht’s');
+    await marcel.waitForSelector('text=Für heute ist kein Halt geplant');
+    pruefe(await marcel.locator('.tab[data-tab="heute"].aktiv').count() === 1, 'Nach der Einrichtung öffnet sich «Heute»');
+    await tab(marcel, 'orte');
     await marcel.waitForSelector('text=Noch keine Orte gemerkt');
     await ortMerken(marcel, 'Pont du Gard', 'Pont du Gard', 'historisch');
     pruefe(await marcel.locator('h1', { hasText: 'Pont du Gard' }).count() === 1, 'Ort «Pont du Gard» gemerkt');
@@ -576,7 +579,7 @@ async function ortMerken(page, titel, suche, kategorie) {
     await marcel.goto(`${BASIS}/#/geraete`);
     await marcel.waitForSelector('#geraet-neu');
     pruefe(await marcel.locator('.liste .zeile').count() === 1, 'Ein Schlüssel vorhanden');
-    pruefe(await marcel.locator('text=Entfernen').count() === 0, 'Einziger Schlüssel lässt sich nicht entfernen');
+    pruefe(await marcel.getByRole('button', { name: 'Entfernen' }).count() === 0, 'Einziger Schlüssel lässt sich nicht entfernen');
     await marcel.click('#geraet-neu');
     await marcel.waitForSelector('#geraet-link');
     const linkPc = (await marcel.locator('#geraet-link').textContent()).trim();
@@ -666,6 +669,55 @@ async function ortMerken(page, titel, suche, kategorie) {
       return [r.status, (await bild.blob()).size];
     });
     pruefe(fotoDoppelt[0] === 200 && fotoDoppelt[1] > 2000, 'Bestehende Fotos lassen sich nicht überschreiben');
+
+    // ---------- 23. Heute ----------
+    console.log('23. Heute');
+    await marcel.goto(`${BASIS}/#/heute`);
+    await marcel.reload();
+    await marcel.waitForSelector('.heute-karte');
+    const heuteText = await marcel.locator('.inhalt').textContent();
+    pruefe(heuteText.includes('Nächster Halt: Pont du Gard') && heuteText.includes('Schnell erfassen'), '«Heute» zeigt den nächsten Halt und Schnellzugriffe');
+    const ohneBestaetigung = await marcel.evaluate(async () => (await fetch('api.php?a=einladung_eigen', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: '{}' })).status);
+    pruefe(ohneBestaetigung === 403, 'Weiteres Gerät nur nach Bestätigung mit Face ID');
+
+    // ---------- 24. Test und Übergabe ----------
+    console.log('24. Test und Übergabe');
+    await admin.goto(`${BASIS}/#/test-uebergabe`);
+    await admin.reload();
+    await admin.waitForSelector('#beispiel-laden');
+    await admin.click('#beispiel-laden');
+    await jaSagen(admin, 'Anlegen');
+    await admin.waitForSelector('.heute-karte');
+    const heuteAdmin = await admin.locator('.inhalt').textContent();
+    pruefe(heuteAdmin.includes('Nächster Halt: Beispiel: Stellplatz Annecy'), 'Beispieldaten angelegt, «Heute» zeigt den Beispiel-Halt');
+    await foto(admin, '30-heute');
+    const beispielTour = await admin.evaluate(() => JSON.parse(localStorage.getItem('reiseplaner.stand')).touren.find((t) => t.titel.startsWith('Beispiel')).id);
+    await admin.goto(`${BASIS}/#/tour/${beispielTour}`);
+    await admin.waitForFunction(() => [...document.querySelectorAll('.stopp-wetter')].some((e) => e.textContent.includes('°')), null, { timeout: 10000 });
+    pruefe(true, 'Tour zeigt das Wetter bei Stopps der nächsten Tage');
+    await foto(admin, '31-tour-wetter');
+    await admin.goto(`${BASIS}/#/test-uebergabe`);
+    await admin.waitForSelector('#reset-los');
+    await admin.fill('#reset-wort', 'zurück');
+    await admin.click('#reset-los');
+    pruefe((await admin.locator('.meldung').textContent()).includes('ZURÜCKSETZEN'), 'Zurücksetzen nur mit dem Kontrollwort');
+    const ohneFaceId = await admin.evaluate(async () => (await fetch('api.php?a=zuruecksetzen', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Reiseplaner': '1' }, body: JSON.stringify({ wort: 'ZURÜCKSETZEN' }) })).status);
+    pruefe(ohneFaceId === 403, 'Zurücksetzen nur nach Bestätigung mit Face ID');
+    await foto(admin, '32-test-uebergabe');
+    await admin.fill('#reset-wort', 'ZURÜCKSETZEN');
+    await admin.click('#reset-los');
+    await jaSagen(admin, 'Ja, zurücksetzen');
+    await admin.waitForSelector('.toast:has-text("Zurückgesetzt")', { timeout: 15000 });
+    const nachReset = await admin.evaluate(async () => { const st = await (await fetch('api.php?a=stand')).json(); return [st.orte.length, st.touren.length, st.tagebuch.length, st.ausgaben.length, st.gaeste.length, st.personen.map((p) => p.name)]; });
+    pruefe(nachReset.slice(0, 5).every((n) => n === 0), 'Alle Inhalte gelöscht');
+    pruefe(nachReset[5].length === 1 && nachReset[5][0] === 'Samuel', 'Nur der eigene Zugang bleibt');
+    await marcel.reload();
+    await marcel.waitForSelector('text=Mit Face ID anmelden');
+    await knopf(marcel, 'Mit Face ID anmelden').click();
+    await marcel.waitForSelector('text=nicht (mehr) bekannt');
+    pruefe(true, 'Testzugänge können sich nach dem Zurücksetzen nicht mehr anmelden');
+    const sicherungen = require('fs').readdirSync(process.env.RP_DATEN ? process.env.RP_DATEN + '/sicherungen' : '.').length;
+    pruefe(!process.env.RP_DATEN || sicherungen >= 1, 'Vor dem Zurücksetzen wurde gesichert');
 
     for (const p of [admin, marcel, partnerin, gast, pc]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
   } catch (e) {

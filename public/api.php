@@ -8,6 +8,7 @@ require $lib . '/bootstrap.php';
 require $lib . '/auth.php';
 require $lib . '/daten.php';
 require $lib . '/fest.php';
+require $lib . '/verwaltung.php';
 
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
@@ -40,6 +41,10 @@ $post = [
     'foto_hochladen' => 'a_foto_hochladen',
     'fest_eintrag' => 'a_fest_eintrag',
     'einladung_eigen' => 'a_einladung_eigen',
+    'bestaetigen_start' => 'a_bestaetigen_start',
+    'beispieldaten' => 'a_beispieldaten',
+    'zuruecksetzen' => 'a_zuruecksetzen',
+    'bestaetigen_ende' => 'a_bestaetigen_ende',
     'meine_geraete' => 'a_meine_geraete',
     'geraet_entfernen' => 'a_geraet_entfernen',
     'ueberall_abmelden' => 'a_ueberall_abmelden',
