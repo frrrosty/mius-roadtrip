@@ -33,6 +33,14 @@ Bestätigt ohne Befund: Berechtigungen jeder Aktion, CSRF-Schutz, SQL-Injection,
 - Neu: Verwalter-Werkzeug «Test und Übergabe». Zurücksetzen löscht alle Inhalte und auf Wunsch alle anderen Zugänge. Schutz: nur Verwalter, Kontrollwort, Bestätigung mit Face ID, vorher automatische Sicherung.
 - Neu: «Heute»-Ansicht, Wetter bei Tour-Stopps. Keine neuen externen Dienste.
 
+## Nachtrag 0.5.0 (9. Dezember 2026): Geschenkkarten und feste Tischkarte
+
+- Gedruckte Geschenkkarten (Marcel, seine Frau) legen beim Einlösen den Zugang an und richten den Passkey ein. Einmal einlösbar (atomar über einen eindeutigen Eintrag), Ablauf 31. März 2027, Begrenzung pro IP wie bei normalen Einladungen.
+- Die feste Tischkarte fürs Fest gilt bis 10. Januar 2027, mit denselben Grenzen wie die Gästeseite.
+- Im Repo stehen nur SHA-256-Fingerabdrücke der Codes (`lib/geschenk_daten.php`). Die Codes selbst (je 256 Bit) stehen nur auf den gedruckten Karten.
+- Risiko: Wer eine Geschenkkarte vor Marcel scannt, erhält dessen Zugang. Karten darum bis zur Übergabe im Umschlag lassen. Falls doch: Als Verwalter unter «Zugänge» abschalten, neue Karten erzeugen (neue Fingerabdrücke eintragen, aufspielen).
+- Prüfung ohne Einlösen: Ablauf «Live-Prüfung» auf GitHub.
+
 ## Daten, die die App nach aussen gibt
 
 - Kartenkacheln: OpenStreetMap (Ausschnitt und IP).
