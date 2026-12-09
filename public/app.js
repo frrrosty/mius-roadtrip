@@ -372,18 +372,24 @@ async function zeigeEinladung(token) {
       h('button', { class: 'knopf gross', onclick: () => { location.hash = ''; route(); } }, 'Zur Anmeldung'));
     return;
   }
-  const holen = async () => { try { optionen = await api('registrieren_start', { einladung: token }); } catch (e) { meldung.textContent = e.message; } };
-  holen();
+  // Safari verlangt, dass Face ID direkt nach dem Tippen startet: Optionen darum im Voraus holen,
+  // beim Namensfeld nach jeder Eingabe neu (der Name erscheint im Schlüsselbund).
+  let wartet = null;
+  const nameFeld = info.name_frage ? h('input', { id: 'einl-name', type: 'text', autocomplete: 'given-name', placeholder: 'Dein Vorname', 'aria-label': 'Dein Vorname',
+    oninput: () => { optionen = null; clearTimeout(wartet); wartet = setTimeout(holen, 400); } }) : null;
+  const holen = async () => { try { optionen = await api('registrieren_start', { einladung: token, name: nameFeld?.value.trim() || '' }); } catch (e) { meldung.textContent = e.message; } };
+  if (!nameFeld) holen();
   const knopf = h('button', {
     class: 'knopf gross haupt', onclick: async () => {
       meldung.textContent = '';
+      if (nameFeld && !nameFeld.value.trim()) { meldung.textContent = 'Bitte zuerst deinen Vornamen eintippen.'; nameFeld.focus(); return; }
       knopf.disabled = true;
       try {
         if (!optionen) await holen();
         const o = optionen; optionen = null;
         const cred = await navigator.credentials.create(optionenUmwandeln(o.optionen));
         await api('registrieren_ende', {
-          einladung: token, challenge_id: o.challenge_id,
+          einladung: token, challenge_id: o.challenge_id, name: nameFeld?.value.trim() || '',
           clientDataJSON: b64u.zu(cred.response.clientDataJSON),
           attestationObject: b64u.zu(cred.response.attestationObject),
         });
@@ -396,8 +402,10 @@ async function zeigeEinladung(token) {
     },
   }, 'iPhone als Schlüssel einrichten');
   bildschirm(
-    h('div', { class: 'logo' }, '🚐'),
-    h('h1', null, `Hallo ${info.name}!`),
+    h('div', { class: 'logo' }, info.geschenk ? '🎁🚐' : '🚐'),
+    h('h1', null, info.name ? `Hallo ${info.name}!` : 'Herzlich willkommen!'),
+    info.geschenk ? h('p', { class: 'gross-text' }, info.name ? 'Das ist deine Reise-App für die grosse Fahrt mit dem Marco Polo. Alles Gute zum 60.!' : 'Hier plant ihr die Reise mit dem Marco Polo und eure Treffen unterwegs.') : null,
+    nameFeld ? [h('label', { for: 'einl-name' }, 'Wie heisst du?'), nameFeld] : null,
     h('p', { class: 'gross-text' }, 'Mit einem Tipp richtest du dein iPhone als Schlüssel ein. Danach meldest du dich nur noch mit Face ID an. Kein Passwort, nichts zum Merken.'),
     knopf, meldung,
     h('p', { class: 'klein' }, 'Der Schlüssel wird im iCloud-Schlüsselbund gespeichert. So funktioniert er auch auf einem neuen iPhone.'),

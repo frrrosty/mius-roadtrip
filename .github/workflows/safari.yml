@@ -1,0 +1,43 @@
+# Test mit der Safari-Technik (WebKit) auf jedem Zweig. Spielt nichts auf und braucht keine Secrets.
+name: Safari-Test
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Playwright mit WebKit installieren
+        working-directory: tests
+        run: |
+          npm ci
+          npx playwright install --with-deps webkit
+      - name: Safari-Test
+        run: |
+          bash werkzeuge/paket.sh "$RUNNER_TEMP/paket"
+          mkdir -p "$RUNNER_TEMP/rp-data"
+          cat > "$RUNNER_TEMP/test-config.php" <<PHP
+          <?php return ['app_name'=>'Reiseplaner','rp_id'=>'localhost','setup_key'=>'test-einrichtung-123456','helfer'=>'Samuel','data_dir'=>'$RUNNER_TEMP/rp-data','cookie_secure'=>false,'link_aufloesen'=>false,'geschenk_datei'=>'$GITHUB_WORKSPACE/tests/geschenk_test.php'];
+          PHP
+          export RP_CONFIG="$RUNNER_TEMP/test-config.php"
+          SITZUNG=$(php tests/seed.php)
+          php -S localhost:8080 -t "$RUNNER_TEMP/paket" > "$RUNNER_TEMP/php.log" 2>&1 &
+          sleep 1
+          NODE_PATH=tests/node_modules node tests/safari.js http://localhost:8080 "$SITZUNG"
+      - name: Bilder und Protokoll
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safari-ergebnisse
+          path: tests/ergebnisse/
+          retention-days: 7

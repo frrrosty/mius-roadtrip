@@ -6,6 +6,7 @@ declare(strict_types=1);
 $lib = is_dir(__DIR__ . '/lib') ? __DIR__ . '/lib' : __DIR__ . '/../lib';
 require $lib . '/bootstrap.php';
 require $lib . '/auth.php';
+require $lib . '/geschenk.php';
 require $lib . '/daten.php';
 require $lib . '/fest.php';
 require $lib . '/verwaltung.php';

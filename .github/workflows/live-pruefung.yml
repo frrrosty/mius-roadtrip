@@ -1,0 +1,58 @@
+# Von Hand startbar: Prüft auf https://roadtrip.mius.ch, ob gedruckte Codes gültig sind, OHNE sie einzulösen.
+# Die Codes werden als Eingabe übergeben und im Protokoll maskiert.
+name: Live-Prüfung
+
+on:
+  workflow_dispatch:
+    inputs:
+      fest:
+        description: Code der Tischkarte (optional)
+        required: false
+      geschenk:
+        description: Codes der Geschenkkarten, durch Leerzeichen getrennt (optional)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      BASIS: https://roadtrip.mius.ch
+    steps:
+      - name: Codes maskieren
+        env:
+          FEST: ${{ inputs.fest }}
+          GESCHENK: ${{ inputs.geschenk }}
+        run: |
+          for c in $FEST $GESCHENK; do echo "::add-mask::$c"; done
+      - name: Seite und Version
+        run: |
+          curl -fsS "$BASIS/" | grep -q 'app.js' && echo "Startseite lädt"
+          curl -fsS "$BASIS/fest.html" | grep -q 'fest.js' && echo "Gästeseite lädt"
+          echo "Version: $(curl -fsS "$BASIS/sw.js" | grep -o "reiseplaner-[0-9.]*")"
+      - name: Tischkarte
+        if: inputs.fest != ''
+        env:
+          FEST: ${{ inputs.fest }}
+        run: |
+          antwort=$(curl -sS "$BASIS/api.php?a=fest_info&k=$FEST")
+          echo "$antwort" | grep -q '"titel"' || { echo "::error::Tischkarte ungültig: $antwort"; exit 1; }
+          echo "Tischkarte gültig: $(echo "$antwort" | php -r '$j=json_decode(stream_get_contents(STDIN),true); echo $j["titel"]," (bis ",$j["bis"],")";')"
+      - name: Geschenkkarten (nur Auskunft, nicht einlösen)
+        if: inputs.geschenk != ''
+        env:
+          GESCHENK: ${{ inputs.geschenk }}
+        run: |
+          fehler=0
+          for c in $GESCHENK; do
+            antwort=$(curl -sS -X POST -H 'Content-Type: application/json' -H 'X-Reiseplaner: 1' --data "{\"einladung\":\"$c\"}" "$BASIS/api.php?a=einladung_info")
+            if echo "$antwort" | grep -q '"geschenk":true'; then
+              echo "Geschenkkarte gültig: $(echo "$antwort" | php -r '$j=json_decode(stream_get_contents(STDIN),true); echo $j["name"] ?: "(fragt nach dem Namen)";')"
+            else
+              echo "::error::Geschenkkarte nicht gültig: $antwort"; fehler=1
+            fi
+          done
+          exit $fehler

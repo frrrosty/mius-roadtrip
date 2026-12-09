@@ -56,6 +56,8 @@ function a_zuruecksetzen(): void {
     db()->beginTransaction();
     foreach (INHALT_TABELLEN as $t) db()->exec("DELETE FROM $t");
     db()->exec("DELETE FROM einstellungen WHERE k LIKE 'fest_%'");
+    // Geschenkkarten wieder einlösbar machen (falls beim Testen schon gescannt)
+    if (!empty($in['zugaenge'])) db()->exec("DELETE FROM einstellungen WHERE k LIKE 'geschenk_%'");
     if (!empty($in['zugaenge'])) {
         $andere = db()->prepare('SELECT id FROM users WHERE id != ?');
         $andere->execute([$u['id']]);

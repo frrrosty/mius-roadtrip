@@ -7,6 +7,12 @@ declare(strict_types=1);
 const FEST_KATEGORIEN = ['schoen', 'historisch', 'natur', 'stadt', 'baden', 'wandern', 'essen', 'sonstiges'];
 
 function fest_pruefen(string $k): array {
+    // Gedruckte Tischkarte (fest in den Geschenkdaten) gilt unabhängig vom Code in der App
+    $fix = fest_fix($k);
+    if ($fix) {
+        if (date('Y-m-d') > $fix['bis']) fehler('Das Fest ist vorbei. Danke fürs Mitmachen!', 410);
+        return ['titel' => $fix['titel'], 'bis' => $fix['bis'], 'text' => $fix['text']];
+    }
     $token = einstellung('fest_token');
     $bis = einstellung('fest_bis');
     if (!$token || strlen($k) < 20 || !hash_equals($token, $k)) fehler('Dieser QR-Code ist nicht (mehr) gültig.', 410);

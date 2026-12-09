@@ -719,7 +719,52 @@ async function ortMerken(page, titel, suche, kategorie) {
     const sicherungen = require('fs').readdirSync(process.env.RP_DATEN ? process.env.RP_DATEN + '/sicherungen' : '.').length;
     pruefe(!process.env.RP_DATEN || sicherungen >= 1, 'Vor dem Zurücksetzen wurde gesichert');
 
-    for (const p of [admin, marcel, partnerin, gast, pc]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
+    // ---------- 25. Geschenkkarten und feste Tischkarte ----------
+    console.log('25. Geschenkkarten');
+    const beschenkt = await person(browser, 'Marcel (Geschenk)');
+    await beschenkt.goto(`${BASIS}/#einladung=test-geschenk-marcel-0000000000000000`);
+    await beschenkt.waitForSelector('text=Hallo Marcel!');
+    pruefe(await beschenkt.locator('text=Alles Gute zum 60.').count() === 1, 'Geschenkkarte begrüsst Marcel');
+    await foto(beschenkt, '33-geschenk-marcel');
+    await knopf(beschenkt, 'iPhone als Schlüssel einrichten').click();
+    await beschenkt.waitForSelector('text=Dein iPhone ist eingerichtet');
+    const ichGeschenk = await beschenkt.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).ich);
+    pruefe(ichGeschenk.name === 'Marcel' && ichGeschenk.rolle === 'reisender', 'Geschenkkarte legt den Zugang «Marcel» an und meldet an');
+    const nochmal = await person(browser, 'Nochmals');
+    await nochmal.goto(`${BASIS}/#einladung=test-geschenk-marcel-0000000000000000`);
+    await nochmal.waitForSelector('text=schon eingelöst');
+    pruefe(true, 'Geschenkkarte lässt sich nur einmal einlösen');
+    await nochmal.goto(`${BASIS}/#einladung=test-geschenk-abgelaufen-00000000000`);
+    await nochmal.reload();
+    await nochmal.waitForSelector('text=abgelaufen');
+    pruefe(true, 'Abgelaufene Geschenkkarte wird freundlich abgelehnt');
+    const frau = await person(browser, 'Partnerin (Geschenk)');
+    await frau.goto(`${BASIS}/#einladung=test-geschenk-partnerin-000000000000`);
+    await frau.waitForSelector('text=Herzlich willkommen!');
+    await knopf(frau, 'iPhone als Schlüssel einrichten').click();
+    pruefe((await frau.locator('.meldung').textContent()).includes('Vornamen'), 'Ohne Namen kommt ein Hinweis');
+    await frau.fill('#einl-name', 'Brigitte');
+    await frau.waitForTimeout(900);
+    await foto(frau, '34-geschenk-partnerin');
+    await knopf(frau, 'iPhone als Schlüssel einrichten').click();
+    await frau.waitForSelector('text=Dein iPhone ist eingerichtet');
+    const ichFrau = await frau.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).ich);
+    pruefe(ichFrau.name === 'Brigitte' && ichFrau.rolle === 'partnerin', 'Karte für seine Frau fragt den Namen und legt den Zugang an');
+    const tischGast = await person(browser, 'Tischgast');
+    await tischGast.goto(`${BASIS}/fest.html?k=test-fest-tischkarte-000000000000000`);
+    await tischGast.waitForSelector('#g-name');
+    pruefe((await tischGast.locator('h1').textContent()) === 'Test-Fest', 'Feste Tischkarte funktioniert ohne Code aus der App');
+    await tischGast.fill('#g-name', 'Onkel Hans');
+    await tischGast.fill('#g-ort', 'Lago Maggiore');
+    await tischGast.fill('#g-nachricht', 'Gute Fahrt!');
+    await tischGast.click('#g-senden');
+    await tischGast.waitForSelector('text=Danke, Onkel Hans!');
+    await beschenkt.goto(`${BASIS}/#/orte`);
+    await beschenkt.reload();
+    await beschenkt.waitForSelector('.fest-banner');
+    pruefe((await beschenkt.locator('.fest-banner').textContent()).includes('1 Tipp'), 'Marcel sieht den Tipp vom Fest');
+
+    for (const p of [admin, marcel, partnerin, gast, pc, beschenkt, frau, tischGast]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
   } catch (e) {
     fehler++;
     console.log('ABBRUCH:', e.message);

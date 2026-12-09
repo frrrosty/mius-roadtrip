@@ -2,7 +2,7 @@
 // Gemeinsame Grundlagen: Konfiguration, Datenbank, Hilfsfunktionen.
 declare(strict_types=1);
 
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.5.0';
 date_default_timezone_set('Europe/Zurich');
 // Fehler nie an den Browser ausgeben (Serverpfade), nur ins Protokoll
 ini_set('display_errors', '0');
@@ -48,6 +48,7 @@ function db(): PDO {
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
     $pdo->exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
     schema($pdo);
+    migrationen($pdo);
     return $pdo;
 }
 
@@ -122,6 +123,18 @@ CREATE TABLE IF NOT EXISTS treffen (
   vorgeschlagen_von TEXT, bestaetigt_von TEXT, erstellt TEXT NOT NULL, geaendert TEXT NOT NULL, geloescht TEXT
 );
 SQL);
+}
+
+/** Einmalige Anpassungen am Datenbestand, je einmal pro Version. */
+function migrationen(PDO $pdo): void {
+    $st = $pdo->query("SELECT v FROM einstellungen WHERE k = 'migration'");
+    $stand = $st ? (string)$st->fetchColumn() : '';
+    if ($stand >= '0.5.0') return;
+    // 0.5.0: Vor der Übergabe an Marcel alle Beispieldaten entfernen (eindeutig mit «Beispiel» markiert)
+    $pdo->exec("DELETE FROM orte WHERE quelle = 'Beispieldaten'");
+    foreach (['touren', 'fenster', 'treffen', 'tagebuch', 'eingang'] as $t) $pdo->exec("DELETE FROM $t WHERE titel LIKE 'Beispiel:%'");
+    $pdo->exec("DELETE FROM ausgaben WHERE notiz LIKE 'Beispiel%'");
+    $pdo->prepare("INSERT INTO einstellungen (k, v) VALUES ('migration', '0.5.0') ON CONFLICT(k) DO UPDATE SET v = excluded.v")->execute();
 }
 
 function jetzt(): string { return gmdate('Y-m-d\TH:i:s\Z'); }

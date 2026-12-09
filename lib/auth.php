@@ -128,51 +128,81 @@ function a_einrichten(): void {
     antwort(['einladung' => einladung_erstellen($id)]);
 }
 
+/** Findet eine Einladung: zuerst die vom Verwalter erstellten, dann die gedruckten Geschenkkarten. */
+function einladung_laden(string $t): array {
+    $st = db()->prepare('SELECT e.*, u.name, u.rolle FROM einladungen e JOIN users u ON u.id = e.user_id WHERE e.hash = ? AND u.aktiv = 1');
+    $st->execute([th($t)]);
+    $row = $st->fetch();
+    if ($row) {
+        if ($row['benutzt'] || $row['ablauf'] < time()) einladung_pruefen($t); // gibt die passende Meldung aus
+        return ['art' => 'link', 'hash' => $row['hash'], 'user_id' => $row['user_id'], 'name' => $row['name'], 'name_frage' => false];
+    }
+    $g = geschenk_finden($t);
+    if ($g) {
+        $st = db()->prepare('SELECT name FROM users WHERE id = ?');
+        $st->execute([$g['user_id']]);
+        $name = $st->fetchColumn() ?: $g['name'];
+        return ['art' => 'geschenk', 'geschenk' => $g, 'hash' => $g['hash'], 'user_id' => $g['user_id'], 'name' => $name, 'name_frage' => !$name];
+    }
+    return einladung_pruefen($t); // unbekannt: freundliche Meldung
+}
+
 function a_einladung_info(): void {
     begrenzen('einladung', 60, 600);
-    $row = einladung_pruefen((string)(eingabe()['einladung'] ?? ''));
-    antwort(['name' => $row['name']]);
+    $e = einladung_laden((string)(eingabe()['einladung'] ?? ''));
+    antwort(['name' => $e['name'], 'name_frage' => $e['name_frage'], 'geschenk' => $e['art'] === 'geschenk']);
 }
 
 function a_registrieren_start(): void {
     begrenzen('registrieren', 30, 600);
-    $row = einladung_pruefen((string)(eingabe()['einladung'] ?? ''));
+    $in = eingabe();
+    $e = einladung_laden((string)($in['einladung'] ?? ''));
+    $name = $e['name'] ?: (txt($in['name'] ?? '', 60) ?: 'Gast');
     $st = db()->prepare('SELECT id FROM credentials WHERE user_id = ?');
-    $st->execute([$row['user_id']]);
+    $st->execute([$e['user_id']]);
     $vorhanden = array_map(fn($r) => b64u_dec($r['id']), $st->fetchAll());
     $wa = webauthn();
     $args = $wa->getCreateArgs(
-        hex2bin(str_replace('-', '', $row['user_id'])), $row['name'], $row['name'],
+        hex2bin(str_replace('-', '', $e['user_id'])), $name, $name,
         120, 'required', 'required', null, $vorhanden
     );
-    $cid = challenge_speichern($wa->getChallenge()->getBinaryString(), 'reg', $row['user_id']);
+    $cid = challenge_speichern($wa->getChallenge()->getBinaryString(), 'reg', $e['user_id']);
     antwort(['challenge_id' => $cid, 'optionen' => $args]);
 }
 
 function a_registrieren_ende(): void {
     $in = eingabe();
-    $row = einladung_pruefen((string)($in['einladung'] ?? ''));
+    $e = einladung_laden((string)($in['einladung'] ?? ''));
+    $name = $e['name'];
+    if ($e['name_frage']) {
+        $name = txt($in['name'] ?? '', 60);
+        if (!$name) fehler('Bitte gib deinen Namen ein.');
+    }
     $ch = challenge_holen((string)($in['challenge_id'] ?? ''), 'reg');
-    if ($ch['user_id'] !== $row['user_id']) fehler('Ungültiger Vorgang.', 400);
+    if ($ch['user_id'] !== $e['user_id']) fehler('Ungültiger Vorgang.', 400);
     try {
         $data = webauthn()->processCreate(
             b64u_dec((string)($in['clientDataJSON'] ?? '')),
             b64u_dec((string)($in['attestationObject'] ?? '')),
             hex2bin($ch['challenge']), true, true, false
         );
-    } catch (Throwable $e) {
+    } catch (Throwable $ex) {
         fehler('Das Einrichten hat nicht geklappt. Bitte nochmals versuchen.', 400);
     }
     origin_pruefen((string)($in['clientDataJSON'] ?? ''));
     // Einladung atomar verbrauchen: Zwei gleichzeitige Anfragen ergeben nicht zwei Schlüssel
     db()->beginTransaction();
-    $st = db()->prepare('UPDATE einladungen SET benutzt = 1 WHERE hash = ? AND benutzt = 0');
-    $st->execute([$row['hash']]);
-    if ($st->rowCount() !== 1) { db()->rollBack(); fehler('Dieser Einladungslink wurde schon benutzt.', 410); }
+    if ($e['art'] === 'geschenk') {
+        geschenk_einloesen($e['geschenk'], $name);
+    } else {
+        $st = db()->prepare('UPDATE einladungen SET benutzt = 1 WHERE hash = ? AND benutzt = 0');
+        $st->execute([$e['hash']]);
+        if ($st->rowCount() !== 1) { db()->rollBack(); fehler('Dieser Einladungslink wurde schon benutzt.', 410); }
+    }
     db()->prepare('INSERT INTO credentials (id, user_id, public_key, zaehler, erstellt) VALUES (?,?,?,?,?)')
-        ->execute([b64u_enc($data->credentialId), $row['user_id'], $data->credentialPublicKey, (int)$data->signatureCounter, jetzt()]);
+        ->execute([b64u_enc($data->credentialId), $e['user_id'], $data->credentialPublicKey, (int)$data->signatureCounter, jetzt()]);
     db()->commit();
-    sitzung_starten($row['user_id']);
+    sitzung_starten($e['user_id']);
     antwort(['ok' => true]);
 }
 

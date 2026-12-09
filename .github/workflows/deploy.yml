@@ -60,7 +60,7 @@ jobs:
           bash werkzeuge/paket.sh "$RUNNER_TEMP/paket"
           mkdir -p "$RUNNER_TEMP/rp-data"
           cat > "$RUNNER_TEMP/test-config.php" <<PHP
-          <?php return ['app_name'=>'Reiseplaner','rp_id'=>'localhost','setup_key'=>'test-einrichtung-123456','helfer'=>'Samuel','helfer_telefon'=>'079 000 00 00','data_dir'=>'$RUNNER_TEMP/rp-data','cookie_secure'=>false,'link_aufloesen'=>false];
+          <?php return ['app_name'=>'Reiseplaner','rp_id'=>'localhost','setup_key'=>'test-einrichtung-123456','helfer'=>'Samuel','helfer_telefon'=>'079 000 00 00','data_dir'=>'$RUNNER_TEMP/rp-data','cookie_secure'=>false,'link_aufloesen'=>false,'geschenk_datei'=>'$GITHUB_WORKSPACE/tests/geschenk_test.php'];
           PHP
           RP_CONFIG="$RUNNER_TEMP/test-config.php" php -S localhost:8080 -t "$RUNNER_TEMP/paket" > "$RUNNER_TEMP/php.log" 2>&1 &
           sleep 1
