@@ -31,7 +31,8 @@ async function kontext(browser, mitSitzung) {
   const page = await ctx.newPage();
   page.fehlerListe = [];
   page.on('pageerror', (e) => page.fehlerListe.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') page.fehlerListe.push('Konsole: ' + m.text()); });
+  // Ladefehler sind erwartet (absichtlich offline, 401 auf der Anmeldeseite); echte Skriptfehler zählen
+  page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) page.fehlerListe.push('Konsole: ' + m.text()); });
   page.ctx = ctx;
   return page;
 }
