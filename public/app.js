@@ -1561,8 +1561,14 @@ async function stellplaetzeSuchen(ort, ziel, knopf) {
   const umkreis = 15000;
   const q = `[out:json][timeout:20];(nwr["tourism"~"^(caravan_site|camp_site)$"](around:${umkreis},${ort.lat},${ort.lng});nwr["amenity"~"^(sanitary_dump_station|drinking_water|water_point)$"](around:${umkreis},${ort.lat},${ort.lng}););out center 60;`;
   try {
-    const r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) });
-    if (!r.ok) throw new Error();
+    // Der öffentliche Overpass-Dienst ist manchmal überlastet: einmal kurz warten und nochmals versuchen
+    let r = null;
+    for (let versuch = 0; versuch < 2; versuch++) {
+      if (versuch) await new Promise((ok) => setTimeout(ok, 2500));
+      try { r = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: q }) }); } catch { r = null; }
+      if (r && r.ok) break;
+    }
+    if (!r || !r.ok) throw new Error();
     const j = await r.json();
     const treffer = (j.elements || []).map((e) => {
       const lat = e.lat ?? e.center?.lat, lng = e.lon ?? e.center?.lon;

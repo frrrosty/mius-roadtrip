@@ -18,7 +18,8 @@ let schritte = 0, fehler = 0;
 function pruefe(ok, text) { schritte++; if (ok) console.log(`  ✓ ${text}`); else { fehler++; console.log(`  ✗ ${text}`); } }
 
 async function kontext(browser, mitSitzung) {
-  const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-CH', timezoneId: 'Europe/Zurich' });
+  // Service Worker blockieren: Sonst laufen Anfragen in WebKit an den nachgebildeten Antworten vorbei
+  const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-CH', timezoneId: 'Europe/Zurich', serviceWorkers: 'block' });
   if (mitSitzung) await ctx.addCookies([{ name: 'rp_sitzung', value: SITZUNG, url: BASIS }]);
   await ctx.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(path.join(__dirname, '..', 'public', 'icon-180.png')) }));
   await ctx.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify([{ lat: '43.9475', lon: '4.5355', name: 'Pont du Gard', display_name: 'Pont du Gard, Frankreich' }]) }));

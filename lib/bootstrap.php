@@ -2,7 +2,7 @@
 // Gemeinsame Grundlagen: Konfiguration, Datenbank, Hilfsfunktionen.
 declare(strict_types=1);
 
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.5.1';
 date_default_timezone_set('Europe/Zurich');
 // Fehler nie an den Browser ausgeben (Serverpfade), nur ins Protokoll
 ini_set('display_errors', '0');
