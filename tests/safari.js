@@ -20,16 +20,17 @@ function pruefe(ok, text) { schritte++; if (ok) console.log(`  ✓ ${text}`); el
 async function kontext(browser, mitSitzung) {
   const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'de-CH', timezoneId: 'Europe/Zurich' });
   if (mitSitzung) await ctx.addCookies([{ name: 'rp_sitzung', value: SITZUNG, url: BASIS }]);
-  await ctx.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: fs.readFileSync(path.join(__dirname, '..', 'public', 'icon-180.png')) }));
-  await ctx.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ lat: '43.9475', lon: '4.5355', name: 'Pont du Gard', display_name: 'Pont du Gard, Frankreich' }]) }));
+  await ctx.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(path.join(__dirname, '..', 'public', 'icon-180.png')) }));
+  await ctx.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify([{ lat: '43.9475', lon: '4.5355', name: 'Pont du Gard', display_name: 'Pont du Gard, Frankreich' }]) }));
   await ctx.route('https://api.open-meteo.com/**', (r) => {
     const tage = [...Array(16)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); });
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ daily: { time: tage, weather_code: tage.map(() => 2), temperature_2m_max: tage.map(() => 18), temperature_2m_min: tage.map(() => 8), precipitation_sum: tage.map(() => 0) } }) });
+    r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ daily: { time: tage, weather_code: tage.map(() => 2), temperature_2m_max: tage.map(() => 18), temperature_2m_min: tage.map(() => 8), precipitation_sum: tage.map(() => 0) } }) });
   });
-  await ctx.route('https://overpass-api.de/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ elements: [{ type: 'node', lat: 43.95, lon: 4.54, tags: { tourism: 'caravan_site', name: 'Aire du Pont' } }] }) }));
+  await ctx.route('https://overpass-api.de/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ elements: [{ type: 'node', lat: 43.95, lon: 4.54, tags: { tourism: 'caravan_site', name: 'Aire du Pont' } }] }) }));
   const page = await ctx.newPage();
   page.fehlerListe = [];
   page.on('pageerror', (e) => page.fehlerListe.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') page.fehlerListe.push('Konsole: ' + m.text()); });
   page.ctx = ctx;
   return page;
 }
@@ -150,7 +151,12 @@ const warteSync = (p) => p.waitForFunction(() => !(JSON.parse(localStorage.getIt
     for (const s of seiten) pruefe(s.fehlerListe.length === 0, `Keine JavaScript-Fehler${s.fehlerListe.length ? ': ' + s.fehlerListe.join(' | ') : ''}`);
   } catch (e) {
     fehler++;
-    console.log('ABBRUCH:', e.message);
+    console.log('ABBRUCH:', e.message.split('\n')[0]);
+    for (const s of seiten) {
+      console.log('  Seite:', s.url(), '| Inhalt:', (await s.locator('.inhalt, .start, .fest-seite').first().textContent().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300));
+      if (s.fehlerListe.length) console.log('  JS-Fehler:', s.fehlerListe.join(' | '));
+      await s.screenshot({ path: path.join(AUSGABE, `safari-fehler-${seiten.indexOf(s)}.png`) }).catch(() => {});
+    }
   } finally {
     await browser.close();
   }
