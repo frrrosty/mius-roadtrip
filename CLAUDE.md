@@ -23,4 +23,4 @@ Roadtrip: Reise-App für Marcel (Camper-Reise mit dem Marco Polo), Geschenk zum 
 - Hauptzweig ist `main`. Claude-Sitzungen arbeiten auf einem eigenen `ccr-…`-Zweig und fragen am Ende, ob nach `main` übernommen werden soll (Fast-forward, vorher `main` holen, nie mit Gewalt überschreiben).
 - Jeder Push auf `main` startet `.github/workflows/deploy.yml`: zuerst der Ende-zu-Ende-Test, nur wenn er besteht, wird aufgespielt. Ein Push auf `main` ist also eine Veröffentlichung für Marcel.
 - Vor jedem Commit lokal testen: Server mit Testkonfiguration starten und `node tests/e2e.js` (siehe README). Neue Funktionen bekommen Prüfungen im Test.
-- Bei Änderungen an `app.js`, `style.css` oder anderen App-Dateien die Version in `lib/bootstrap.php` (`APP_VERSION`) und in `public/sw.js` (`VERSION`) erhöhen, sonst sieht Marcel die Änderung erst verspätet.
+- Bei Änderungen an `app.js`, `style.css` oder anderen App-Dateien die Version in `lib/bootstrap.php` (`APP_VERSION`), in `public/sw.js` (`VERSION`) und in den `?v=`-Angaben in `public/index.html` und `public/fest.html` erhöhen, sonst sehen Marcel und die Gäste die Änderung erst verspätet.

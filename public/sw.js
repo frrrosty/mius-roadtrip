@@ -1,5 +1,5 @@
 // Service Worker: die App startet auch ohne Internet. Daten kommen nie aus dem Cache, sondern aus der App selbst.
-const VERSION = 'reiseplaner-0.5.7';
+const VERSION = 'reiseplaner-0.5.8';
 const DATEIEN = ['./', 'index.html', 'app.js', 'style.css', 'treffpunkte.js', 'laender.js', 'ortsuche.js', 'manifest.webmanifest',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 

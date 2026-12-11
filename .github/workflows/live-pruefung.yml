@@ -33,6 +33,8 @@ jobs:
           curl -fsS "$BASIS/" | grep -q 'app.js' && echo "Startseite lädt"
           curl -fsS "$BASIS/fest.html" | grep -q 'fest.js' && echo "Gästeseite lädt"
           echo "Version: $(curl -fsS "$BASIS/sw.js" | grep -o "reiseplaner-[0-9.]*")"
+          curl -fsS "$BASIS/fest.html" | grep -q 'ortsuche.js' && echo "Gästeseite mit neuer Ortssuche" || echo "::warning::Gästeseite ohne neue Ortssuche"
+          echo "Zwischenspeicher-Kopfzeilen von fest.js:"; curl -fsSI "$BASIS/fest.js" | grep -iE '^(cache-control|expires|last-modified|etag)' || true
       - name: Tischkarte
         if: inputs.fest != ''
         env:
