@@ -23,6 +23,7 @@ async function kontext(browser, mitSitzung) {
   if (mitSitzung) await ctx.addCookies([{ name: 'rp_sitzung', value: SITZUNG, url: BASIS }]);
   await ctx.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: fs.readFileSync(path.join(__dirname, '..', 'public', 'icon-180.png')) }));
   await ctx.route('https://nominatim.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify([{ lat: '43.9475', lon: '4.5355', name: 'Pont du Gard', display_name: 'Pont du Gard, Frankreich' }]) }));
+  await ctx.route('https://photon.komoot.io/**', (r) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ features: [{ geometry: { coordinates: [4.5355, 43.9475] }, properties: { name: 'Pont du Gard', country: 'Frankreich' } }] }) }));
   await ctx.route('https://api.open-meteo.com/**', (r) => {
     const tage = [...Array(16)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); });
     r.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ daily: { time: tage, weather_code: tage.map(() => 2), temperature_2m_max: tage.map(() => 18), temperature_2m_min: tage.map(() => 8), precipitation_sum: tage.map(() => 0) } }) });
@@ -131,7 +132,11 @@ const warteSync = (p) => p.waitForFunction(() => !(JSON.parse(localStorage.getIt
     await gast.goto(`${BASIS}/fest.html?k=test-fest-tischkarte-000000000000000`);
     await gast.waitForSelector('#g-name');
     await gast.fill('#g-name', 'Safari-Gast');
-    await gast.fill('#g-ort', 'Lago Maggiore');
+    await gast.locator('#g-ort').pressSequentially('Pont du G', { delay: 20 });
+    await gast.waitForSelector('.vorschlag', { timeout: 5000 });
+    await gast.locator('.vorschlag').first().click();
+    await gast.waitForSelector('.ortsuche-status:has-text("✓")');
+    pruefe(true, 'Gästeseite: Vorschläge beim Tippen und Auswahl');
     await gast.fill('#g-nachricht', 'Gute Reise!');
     await gast.setInputFiles('#g-foto', FOTO);
     await gast.waitForSelector('.fotos img', { timeout: 10000 });

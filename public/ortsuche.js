@@ -1,0 +1,112 @@
+// Ortssuche mit Vorschlägen beim Tippen, tolerant gegenüber Tippfehlern.
+// Quelle: Photon (photon.komoot.io, OpenStreetMap, ohne Schlüssel, für Suche beim Tippen gemacht).
+// Rückfall: Nominatim, aber nur auf ausdrücklichen Wunsch (Knopf oder Enter), wie es dessen Nutzungsregeln verlangen.
+'use strict';
+(function () {
+  const el = (tag, attrs, ...kinder) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, String(v));
+    }
+    kinder.flat().forEach((c) => { if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : document.createTextNode(String(c))); });
+    return e;
+  };
+
+  /** Sucht Orte und gibt einheitliche Treffer zurück: { name, beschreibung, lat, lng } */
+  async function ortSuchen(q, { genau = false } = {}) {
+    q = (q || '').trim();
+    if (q.length < 3) return [];
+    try {
+      const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lang=de&limit=6`);
+      if (!r.ok) throw new Error();
+      const j = await r.json();
+      const liste = (j.features || []).map((f) => {
+        const p = f.properties || {};
+        const name = p.name || [p.street, p.housenumber].filter(Boolean).join(' ') || p.city || p.county || p.state || '';
+        const teile = [p.city || p.town || p.village || p.district, p.state, p.country].filter((t) => t && t !== name);
+        return { name, beschreibung: [...new Set(teile)].join(', '), lat: f.geometry?.coordinates?.[1], lng: f.geometry?.coordinates?.[0] };
+      }).filter((t) => t.name && Number.isFinite(t.lat) && Number.isFinite(t.lng));
+      if (liste.length || !genau) return liste;
+    } catch {
+      if (!genau) throw new Error('Suche nicht möglich');
+    }
+    // Rückfall bei ausdrücklicher Suche
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=de&q=${encodeURIComponent(q)}`);
+    const j = await r.json();
+    return j.map((x) => ({ name: x.name || x.display_name.split(',')[0], beschreibung: x.display_name.split(',').slice(1, 4).join(',').trim(), lat: +x.lat, lng: +x.lon }));
+  }
+
+  /**
+   * Baut Vorschlagsliste (und auf Wunsch eine kleine Karte) zu einem Eingabefeld.
+   * beiWahl({ name, beschreibung, lat, lng }) wird bei Auswahl und beim Tippen auf die Karte aufgerufen.
+   */
+  function ortsucheErstellen({ eingabe, beiWahl, mitKarte = false }) {
+    const liste = el('ul', { class: 'liste kompakt vorschlagsliste', role: 'listbox' });
+    const status = el('p', { class: 'klein ortsuche-status', 'aria-live': 'polite' });
+    const kartenBox = el('div', { class: 'karte ortsuche-karte', hidden: true });
+    let karte = null, marker = null, warte = null, letzte = '', aktuell = [];
+
+    const zeigeKarte = (t) => {
+      if (!mitKarte || !window.L) return;
+      kartenBox.hidden = false;
+      if (!karte) {
+        karte = L.map(kartenBox, { fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false }).setView([t.lat, t.lng], 11);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(karte);
+        karte.on('click', (e) => {
+          const neu = { ...t, lat: Math.round(e.latlng.lat * 1e6) / 1e6, lng: Math.round(e.latlng.lng * 1e6) / 1e6 };
+          marker.setLatLng([neu.lat, neu.lng]);
+          status.textContent = '✓ Punkt auf der Karte angepasst.';
+          beiWahl(neu);
+        });
+      }
+      karte.setView([t.lat, t.lng], 11);
+      if (marker) marker.setLatLng([t.lat, t.lng]); else marker = L.marker([t.lat, t.lng]).addTo(karte);
+      setTimeout(() => karte.invalidateSize(), 50);
+    };
+
+    const waehle = (t) => {
+      liste.replaceChildren();
+      eingabe.value = t.name;
+      letzte = t.name;
+      status.textContent = `✓ ${t.name}${t.beschreibung ? ', ' + t.beschreibung : ''}${mitKarte && window.L ? '. Stimmt der Punkt nicht? Auf die Karte tippen.' : ''}`;
+      zeigeKarte(t);
+      beiWahl(t);
+    };
+
+    const zeige = (treffer, q) => {
+      aktuell = treffer;
+      if (!treffer.length) { liste.replaceChildren(); status.textContent = `Nichts gefunden für «${q}». Anders schreiben, oder einfach so lassen: Der Name genügt.`; return; }
+      status.textContent = 'Vorschläge: tippe auf den richtigen Ort.';
+      liste.replaceChildren(...treffer.map((t) => el('li', null, el('button', { type: 'button', class: 'zeile vorschlag', onclick: () => waehle(t) },
+        el('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '📍'),
+        el('span', { class: 'zeile-text' }, el('strong', null, t.name), t.beschreibung ? el('small', null, t.beschreibung) : null)))));
+    };
+
+    async function suchen(genau = false) {
+      const q = eingabe.value.trim();
+      if (q.length < 3) { liste.replaceChildren(); status.textContent = ''; return; }
+      if (q === letzte && !genau) return;
+      letzte = q;
+      status.textContent = 'Suche …';
+      try {
+        const t = await ortSuchen(q, { genau });
+        if (eingabe.value.trim() === q) zeige(t, q);
+      } catch {
+        status.textContent = 'Suche gerade nicht möglich (kein Internet?). Der Name genügt.';
+      }
+    }
+
+    eingabe.setAttribute('autocomplete', 'off');
+    eingabe.addEventListener('input', () => { clearTimeout(warte); warte = setTimeout(() => suchen(false), 350); });
+    eingabe.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      if (aktuell.length && liste.childElementCount) waehle(aktuell[0]); else suchen(true);
+    });
+    return { element: el('div', { class: 'ortsuche' }, status, liste, kartenBox), suchen };
+  }
+
+  window.ortSuchen = ortSuchen;
+  window.ortsucheErstellen = ortsucheErstellen;
+})();

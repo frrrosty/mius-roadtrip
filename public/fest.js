@@ -66,27 +66,11 @@ function formular() {
   const d = { id: neueId(), kategorie: 'schoen', lat: null, lng: null, bild: null };
   const meldung = h('p', { class: 'meldung', role: 'alert' });
   const name = h('input', { id: 'g-name', type: 'text', autocomplete: 'name', value: hole('name'), placeholder: 'z. B. Tante Rosmarie' });
-  const ort = h('input', { id: 'g-ort', type: 'text', placeholder: 'z. B. Cinque Terre, Italien' });
-  const treffer = h('ul', { class: 'liste kompakt' });
-  const gewaehlt = h('p', { class: 'klein', id: 'g-gewaehlt' });
-
-  async function suchen() {
-    const q = ort.value.trim();
-    if (q.length < 3) return;
-    treffer.replaceChildren(h('li', { class: 'klein' }, 'Suche …'));
-    try {
-      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=4&accept-language=de&q=${encodeURIComponent(q)}`);
-      const j = await r.json();
-      treffer.replaceChildren(...j.map((x) => h('li', null, h('button', { type: 'button', class: 'zeile', onclick: () => {
-        d.lat = +x.lat; d.lng = +x.lon;
-        gewaehlt.textContent = `✓ Auf der Karte: ${x.display_name.split(',').slice(0, 3).join(',')}`;
-        treffer.replaceChildren();
-      } }, h('span', { class: 'zeile-text' }, h('strong', null, x.name || x.display_name.split(',')[0]), h('small', null, x.display_name))))));
-      if (!j.length) treffer.replaceChildren(h('li', { class: 'klein' }, 'Nicht gefunden. Kein Problem, der Name genügt.'));
-    } catch {
-      treffer.replaceChildren(h('li', { class: 'klein' }, 'Suche gerade nicht möglich. Der Name genügt.'));
-    }
-  }
+  const ort = h('input', { id: 'g-ort', type: 'text', placeholder: 'z. B. Cinque Terre' });
+  // Vorschläge beim Tippen (tolerant gegenüber Tippfehlern), nach der Auswahl eine kleine Karte zum Kontrollieren
+  const suche = window.ortsucheErstellen({ eingabe: ort, mitKarte: true, beiWahl: (t) => { d.lat = t.lat; d.lng = t.lng; } });
+  // Wer den Namen danach noch ändert, hat vielleicht einen anderen Ort gemeint: Punkt verwerfen
+  ort.addEventListener('input', () => { d.lat = null; d.lng = null; });
 
   const kacheln = h('div', { class: 'kacheln' }, Object.entries(KATEGORIEN).map(([key, [ic, txt]]) => h('button', {
     type: 'button', class: key === d.kategorie ? 'kachel aktiv' : 'kachel', 'data-kat': key,
@@ -126,8 +110,8 @@ function formular() {
       h('p', { class: 'gross-text' }, info.text || 'Welcher Ort darf auf den nächsten Touren mit dem Büssli nicht fehlen? Dein Tipp kommt direkt in die Reise-App.')),
     h('label', { for: 'g-name' }, 'Dein Name'), name,
     h('label', { for: 'g-ort' }, 'Dein Lieblingsort (freiwillig)'), ort,
-    h('div', { class: 'knopfreihe' }, h('button', { type: 'button', class: 'knopf', onclick: suchen }, '🔎 Auf der Karte finden')),
-    treffer, gewaehlt,
+    h('p', { class: 'klein' }, 'Beim Tippen erscheinen Vorschläge. Tippe auf den richtigen Ort, dann siehst du ihn auf der Karte.'),
+    suche.element,
     h('p', { class: 'klein' }, 'Was für ein Ort ist es?'), kacheln,
     h('label', { for: 'g-nachricht' }, 'Warum solltet ihr da hin? Oder einfach ein paar Worte zum 60.'),
     h('textarea', { id: 'g-nachricht', rows: 4, placeholder: 'z. B. Dort gibt es die beste Glace, und abends ist das Licht wunderschön.' }),

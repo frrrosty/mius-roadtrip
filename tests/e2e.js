@@ -34,6 +34,13 @@ async function person(browser, name) {
     const body = k ? [{ lat: String(SUCHE[k][0]), lon: String(SUCHE[k][1]), name: SUCHE[k][2], display_name: `${SUCHE[k][2]}, Frankreich` }] : [];
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
+  // Ortssuche beim Tippen (Photon): findet auch Teile und kleine Tippfehler (hier vereinfacht: die ersten 6 Buchstaben)
+  await context.route('https://photon.komoot.io/**', (r) => {
+    const q = new URL(r.request().url()).searchParams.get('q').toLowerCase();
+    const k = Object.keys(SUCHE).find((x) => q.includes(x) || q.startsWith(x.slice(0, 6)));
+    const features = k ? [{ geometry: { coordinates: [SUCHE[k][1], SUCHE[k][0]] }, properties: { name: SUCHE[k][2], state: 'Provence', country: 'Frankreich' } }] : [];
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ features }) });
+  });
   // Wetter (Open-Meteo) und OpenStreetMap-Suche (Overpass) im Test simulieren
   await context.route('https://api.open-meteo.com/**', (r) => {
     const tage = [...Array(16)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d.toISOString().slice(0, 10); });
@@ -426,9 +433,13 @@ async function ortMerken(page, titel, suche, kategorie) {
     await gast.click('#g-senden');
     pruefe((await gast.locator('.meldung').textContent()).includes('Namen'), 'Ohne Namen kommt ein freundlicher Hinweis');
     await gast.fill('#g-name', 'Tante Rosmarie');
-    await gast.fill('#g-ort', 'Gorges du Verdon');
-    await knopf(gast, 'Auf der Karte finden').click();
-    await gast.locator('.liste .zeile').first().click();
+    await gast.locator('#g-ort').pressSequentially('Gorges du Verdn', { delay: 20 });
+    await gast.waitForSelector('.vorschlag', { timeout: 5000 });
+    pruefe(true, 'Beim Tippen erscheinen Vorschläge, auch mit Tippfehler');
+    await gast.locator('.vorschlag').first().click();
+    await gast.waitForSelector('.ortsuche-karte:not([hidden]) .leaflet-container, .ortsuche-karte.leaflet-container:not([hidden])');
+    pruefe((await gast.inputValue('#g-ort')) === 'Gorges du Verdon' && (await gast.locator('.ortsuche-status').textContent()).includes('✓'), 'Gewählter Ort erscheint auf einer kleinen Karte');
+    await foto(gast, '19b-fest-ortsuche');
     await gast.locator('.kachel[data-kat="natur"]').click();
     await gast.fill('#g-nachricht', 'Unbedingt mit dem Kanu fahren! Alles Gute zum 60.');
     await gast.setInputFiles('#g-foto', path.join(__dirname, '..', 'public', 'icon-512.png'));

@@ -44,7 +44,7 @@ Bestätigt ohne Befund: Berechtigungen jeder Aktion, CSRF-Schutz, SQL-Injection,
 ## Daten, die die App nach aussen gibt
 
 - Kartenkacheln: OpenStreetMap (Ausschnitt und IP).
-- Ortssuche: Nominatim (Suchbegriff und IP).
+- Ortssuche: Photon von Komoot (Vorschläge beim Tippen, Suchbegriff und IP), bei ausdrücklicher Suche als Rückfall Nominatim.
 - Wetter: Open-Meteo (Koordinaten des Orts, gerundet).
 - Stellplätze in der Nähe: Overpass/OpenStreetMap (Koordinaten des Orts).
 - Keine Konten, keine Schlüssel, keine Werbe- oder Statistikdienste. Fotos werden ohne Metadaten (kein Standort) gespeichert.

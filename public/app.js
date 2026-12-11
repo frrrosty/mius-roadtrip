@@ -675,19 +675,24 @@ function formularOrt(id, p) {
   };
 
   const suchErgebnisse = h('ul', { class: 'liste kompakt' });
-  const suchfeld = h('input', { type: 'search', placeholder: 'Ort, Sehenswürdigkeit oder Adresse', 'aria-label': 'Ort suchen', onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); suchen(); } } });
-  async function suchen() {
-    const q = suchfeld.value.trim() || titel.value.trim();
-    if (!q) return;
-    suchErgebnisse.replaceChildren(h('li', { class: 'klein' }, 'Suche läuft …'));
+  let suchWarte = null;
+  const suchfeld = h('input', { type: 'search', placeholder: 'Ort, Sehenswürdigkeit oder Adresse', 'aria-label': 'Ort suchen', autocomplete: 'off',
+    onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); suchen(true); } },
+    // Vorschläge schon beim Tippen, tolerant gegenüber Tippfehlern
+    oninput: () => { clearTimeout(suchWarte); suchWarte = setTimeout(() => suchen(false), 350); } });
+  async function suchen(genau = true) {
+    const q = suchfeld.value.trim() || (genau ? titel.value.trim() : '');
+    if (q.length < 3) { if (!genau) suchErgebnisse.replaceChildren(); return; }
+    if (genau) suchErgebnisse.replaceChildren(h('li', { class: 'klein' }, 'Suche läuft …'));
     try {
-      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=de&q=${encodeURIComponent(q)}`);
-      const j = await r.json();
-      suchErgebnisse.replaceChildren(...(j.length ? j.map((x) => h('li', null, h('button', { class: 'zeile', type: 'button', onclick: () => {
-        setzePunkt(+x.lat, +x.lon, 13);
-        if (!titel.value.trim()) { titel.value = x.name || x.display_name.split(',')[0]; d.titel = titel.value; }
+      const treffer = await window.ortSuchen(q, { genau });
+      if (!genau && suchfeld.value.trim() !== q) return; // inzwischen weitergetippt
+      suchErgebnisse.replaceChildren(...(treffer.length ? treffer.map((t) => h('li', null, h('button', { class: 'zeile vorschlag', type: 'button', onclick: () => {
+        setzePunkt(t.lat, t.lng, 13);
+        if (!titel.value.trim()) { titel.value = t.name; d.titel = titel.value; }
         suchErgebnisse.replaceChildren();
-      } }, h('span', { class: 'zeile-text' }, h('strong', null, x.name || x.display_name.split(',')[0]), h('small', null, x.display_name))))) : [h('li', { class: 'klein' }, 'Nichts gefunden. Versuch es mit einem anderen Wort.')]));
+      } }, h('span', { class: 'zeile-text' }, h('strong', null, t.name), t.beschreibung ? h('small', null, t.beschreibung) : null)))) :
+        [h('li', { class: 'klein' }, genau ? 'Nichts gefunden. Versuch es anders geschrieben oder tippe auf die Karte.' : 'Noch kein Vorschlag. Weitertippen oder «Suchen» drücken.')]));
     } catch {
       suchErgebnisse.replaceChildren(h('li', { class: 'klein' }, 'Suche geht nur mit Internet. Tippe sonst auf die Karte oder nimm deinen Standort.'));
     }
@@ -745,7 +750,7 @@ function formularOrt(id, p) {
     h('label', { for: 'ort-titel' }, 'Name'), titel,
     h('fieldset', null, h('legend', null, 'Wo ist es?'),
       h('div', { class: 'knopfreihe' }, standortKnopf),
-      h('div', { class: 'suchzeile' }, suchfeld, h('button', { class: 'knopf', type: 'button', onclick: suchen }, 'Suchen')),
+      h('div', { class: 'suchzeile' }, suchfeld, h('button', { class: 'knopf', type: 'button', onclick: () => suchen(true) }, 'Suchen')),
       suchErgebnisse,
       h('div', { class: 'karte', id: 'karte-form' }),
       h('p', { class: 'klein' }, 'Du kannst auch direkt auf die Karte tippen.'),

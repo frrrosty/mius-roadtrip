@@ -250,3 +250,8 @@ details.land ul { margin: 4px 0; padding-left: 20px; }
 .stopp-wetter { margin-left: auto; white-space: nowrap; font-weight: 600; color: var(--text-leise); }
 .inhalt > .zeile { margin: 8px 0; }
 .tab { font-size: 0.75rem; }
+
+/* 0.5.7: Ortssuche mit Vorschlägen */
+.ortsuche-karte { height: 200px; }
+.ortsuche-status { margin: 6px 0; }
+.vorschlagsliste .zeile { min-height: 52px; }
