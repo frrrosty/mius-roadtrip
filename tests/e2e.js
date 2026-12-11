@@ -518,7 +518,7 @@ async function ortMerken(page, titel, suche, kategorie) {
     // ---------- 17. Checklisten ----------
     console.log('17. Checklisten');
     await marcel.goto(`${BASIS}/#/checklisten`);
-    await knopf(marcel, 'Vorlagen für den Marco Polo hinzufügen').click();
+    await knopf(marcel, 'Vorlagen fürs Büssli hinzufügen').click();
     await marcel.waitForFunction(() => document.querySelectorAll('.liste .zeile').length === 4);
     pruefe(true, 'Vier Vorlagen angelegt');
     await marcel.locator('.zeile', { hasText: 'Losfahren vom Stellplatz' }).click();

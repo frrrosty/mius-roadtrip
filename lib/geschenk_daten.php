@@ -14,7 +14,7 @@ return [
     'fest' => [
         'hash' => '3a91ff400ce48fade27d8ebf9382632f01503aa1037093dc758b5de3831969db',
         'titel' => 'Marcel wird 60!',
-        'text' => 'Marcel und Sarah sind gern gemeinsam mit dem Marco Polo unterwegs. Welcher Ort darf auf ihren nächsten Touren nicht fehlen? Dein Tipp kommt direkt in ihre Reise-App.',
+        'text' => 'Marcel und Sarah sind gern gemeinsam mit dem Büssli unterwegs. Welcher Ort darf auf ihren nächsten Touren nicht fehlen? Dein Tipp kommt direkt in ihre Reise-App.',
         'bis' => '2027-01-10',
     ],
 ];

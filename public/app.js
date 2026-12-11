@@ -404,7 +404,7 @@ async function zeigeEinladung(token) {
   bildschirm(
     h('div', { class: 'logo' }, info.geschenk ? '🎁🚐' : '🚐'),
     h('h1', null, info.name ? `Hallo ${info.name}!` : 'Herzlich willkommen!'),
-    info.geschenk ? h('p', { class: 'gross-text' }, info.rolle === 'partnerin' ? 'Hier plant ihr eure gemeinsamen Ausflüge mit dem Marco Polo. Und ist Marcel einmal länger unterwegs, trägst du einfach deine freien Tage ein: Die App schlägt Treffpunkte vor, die du gut erreichst. Du entscheidest, wann und wo.' : 'Deine Reise-App für eure gemeinsamen Touren mit dem Marco Polo. Und falls du nach der Pension einmal länger unterwegs bist, lassen sich Treffen mit Sarah ganz einfach planen. Alles Gute zum 60.!') : null,
+    info.geschenk ? h('p', { class: 'gross-text' }, info.rolle === 'partnerin' ? 'Hier plant ihr eure gemeinsamen Ausflüge mit dem Büssli. Und ist Marcel einmal länger unterwegs, trägst du einfach deine freien Tage ein: Die App schlägt Treffpunkte vor, die du gut erreichst. Du entscheidest, wann und wo.' : 'Deine Reise-App für eure gemeinsamen Touren mit dem Büssli. Und falls du nach der Pension einmal länger unterwegs bist, lassen sich Treffen mit Sarah ganz einfach planen. Alles Gute zum 60.!') : null,
     nameFeld ? [h('label', { for: 'einl-name' }, 'Wie heisst du?'), nameFeld] : null,
     h('p', { class: 'gross-text' }, 'Mit einem Tipp richtest du dein iPhone als Schlüssel ein. Danach meldest du dich nur noch mit Face ID an. Kein Passwort, nichts zum Merken.'),
     knopf, meldung,
@@ -802,7 +802,7 @@ function tourSpanne(t) {
 function ansichtTouren() {
   const touren = aktiv(S.touren);
   seite('Touren', { tab: 'touren' },
-    h('p', null, 'Eine Tour ist eine Reise mit dem Marco Polo, zum Beispiel «Herbstferien in der Provence», oder später einmal eine längere Reise. Abgemachte Treffen erscheinen automatisch dazwischen.'),
+    h('p', null, 'Eine Tour ist eine Reise mit dem Büssli, zum Beispiel «Herbstferien in der Provence», oder später einmal eine längere Reise. Abgemachte Treffen erscheinen automatisch dazwischen.'),
     touren.length ? h('ul', { class: 'liste' }, touren.map((t) => h('li', null, h('a', { class: 'zeile', href: `#/tour/${t.id}` },
       h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '🗺️'),
       h('span', { class: 'zeile-text' }, h('strong', null, t.titel), h('small', null, `${t.stopps.length} Stopps · ${tourSpanne(t)}`)))))) :
@@ -1436,7 +1436,7 @@ async function ansichtFest() {
   try { st = await api('fest_status'); } catch (e) { return seite('QR-Code fürs Fest', { zurueck: '#/mehr', tab: 'mehr' }, h('p', { class: 'meldung' }, e.message)); }
   const reisender = S.personen.find((p) => p.rolle === 'reisender')?.name || 'Er';
   const titel = h('input', { id: 'fest-titel', type: 'text', value: st.titel || `${reisender} wird 60!` });
-  const text = h('textarea', { id: 'fest-text', rows: 3 }, st.text || `Gemeinsam mit dem Marco Polo unterwegs: Welcher Ort darf auf den nächsten Touren nicht fehlen? Dein Tipp kommt direkt in die Reise-App.`);
+  const text = h('textarea', { id: 'fest-text', rows: 3 }, st.text || `Gemeinsam mit dem Büssli unterwegs: Welcher Ort darf auf den nächsten Touren nicht fehlen? Dein Tipp kommt direkt in die Reise-App.`);
   const bis = h('input', { id: 'fest-bis', type: 'date', value: st.bis || tagPlus(heute(), 21) });
   const speichern = async (neu) => {
     try { await api('fest_einrichten', { titel: titel.value, text: text.value, bis: bis.value, neu }); hinweis(neu ? 'Neuer Code erstellt. Alte Ausdrucke gelten nicht mehr.' : 'Gespeichert.'); ansichtFest(); } catch (e) { hinweis(e.message, 'fehler'); }
@@ -1695,7 +1695,7 @@ function ansichtChecklisten() {
     fehlende.length ? h('button', { class: 'knopf gross haupt', onclick: () => {
       for (const [titel, punkte] of fehlende) aendern('speichern', { art: 'checkliste', daten: { id: neueId(), titel, punkte: punkte.map((text) => ({ text, erledigt: false })) } });
       hinweis(`${fehlende.length} Vorlagen hinzugefügt.`); zeichnen();
-    } }, listen.length ? 'Fehlende Vorlagen hinzufügen' : 'Vorlagen für den Marco Polo hinzufügen') : null,
+    } }, listen.length ? 'Fehlende Vorlagen hinzufügen' : 'Vorlagen fürs Büssli hinzufügen') : null,
     h('button', { class: 'knopf gross', onclick: () => {
       const id = neueId();
       aendern('speichern', { art: 'checkliste', daten: { id, titel: 'Neue Liste', punkte: [] } });
@@ -1799,7 +1799,7 @@ function formularTagebuch(id) {
 
 function ansichtLaender() {
   seite('Länderinfos', { zurueck: '#/mehr', tab: 'mehr' },
-    h('p', { class: 'hinweisbox wichtig' }, `Für Personenwagen und Wohnmobile bis 3,5 t wie den Marco Polo. Stand ${window.LAENDER_STAND || ''}, ohne Gewähr: Regeln ändern sich. Vor der Reise beim TCS nachschauen.`),
+    h('p', { class: 'hinweisbox wichtig' }, `Für Personenwagen und Wohnmobile bis 3,5 t wie das Büssli. Stand ${window.LAENDER_STAND || ''}, ohne Gewähr: Regeln ändern sich. Vor der Reise beim TCS nachschauen.`),
     h('p', { class: 'klein' }, 'Notruf in ganz Europa: 112.'),
     (window.LAENDER || []).map((l) => h('details', { class: 'land' },
       h('summary', null, `${l.flagge} ${l.name}`),

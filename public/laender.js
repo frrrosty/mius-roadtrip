@@ -1,4 +1,4 @@
-// Länderinfos für Personenwagen und Wohnmobile bis 3,5 t (Marco Polo).
+// Länderinfos für Personenwagen und Wohnmobile bis 3,5 t (das Büssli).
 // Stand Dezember 2026, von Hand zusammengestellt, OHNE GEWÄHR: Regeln ändern sich. Vor jeder Reise beim TCS oder
 // bei den offiziellen Stellen des Landes prüfen. Tempo: innerorts / ausserorts / Autobahn, typische Werte.
 'use strict';

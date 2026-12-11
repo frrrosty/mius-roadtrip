@@ -99,7 +99,7 @@ const warteSync = (p) => p.waitForFunction(() => !(JSON.parse(localStorage.getIt
     pruefe((await p.locator('.hinweisbox').first().textContent()).includes('12.50'), 'Ausgabe mit Komma erfasst');
 
     await p.goto(`${BASIS}/#/checklisten`);
-    await knopf(p, 'Vorlagen für den Marco Polo hinzufügen').click();
+    await knopf(p, 'Vorlagen fürs Büssli hinzufügen').click();
     await p.locator('.zeile', { hasText: 'Packliste' }).click();
     await p.locator('.punkt-zeile input[type=checkbox]').first().check();
     await p.waitForSelector('.punkt-zeile.erledigt');

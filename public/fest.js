@@ -123,7 +123,7 @@ function formular() {
 
   app.replaceChildren(h('div', { class: 'fest-seite' },
     h('div', { class: 'fest-kopf' }, h('div', { class: 'logo' }, '🎉🚐'), h('h1', null, info.titel),
-      h('p', { class: 'gross-text' }, info.text || 'Welcher Ort darf auf den nächsten Touren mit dem Marco Polo nicht fehlen? Dein Tipp kommt direkt in die Reise-App.')),
+      h('p', { class: 'gross-text' }, info.text || 'Welcher Ort darf auf den nächsten Touren mit dem Büssli nicht fehlen? Dein Tipp kommt direkt in die Reise-App.')),
     h('label', { for: 'g-name' }, 'Dein Name'), name,
     h('label', { for: 'g-ort' }, 'Dein Lieblingsort (freiwillig)'), ort,
     h('div', { class: 'knopfreihe' }, h('button', { type: 'button', class: 'knopf', onclick: suchen }, '🔎 Auf der Karte finden')),
