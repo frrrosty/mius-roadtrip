@@ -404,7 +404,7 @@ async function zeigeEinladung(token) {
   bildschirm(
     h('div', { class: 'logo' }, info.geschenk ? '🎁🚐' : '🚐'),
     h('h1', null, info.name ? `Hallo ${info.name}!` : 'Herzlich willkommen!'),
-    info.geschenk ? h('p', { class: 'gross-text' }, info.rolle === 'partnerin' ? 'Hier plant ihr eure gemeinsamen Touren mit dem Marco Polo. Und geht es zur Pension einmal auf die grosse Reise, sind eure Treffen unterwegs leicht geplant.' : 'Deine Reise-App für die gemeinsamen Touren mit dem Marco Polo. Und geht es zur Pension einmal auf die grosse Reise, sind die Treffen unterwegs leicht geplant. Alles Gute zum 60.!') : null,
+    info.geschenk ? h('p', { class: 'gross-text' }, info.rolle === 'partnerin' ? 'Hier plant ihr eure gemeinsamen Ausflüge mit dem Marco Polo. Und ist Marcel einmal länger unterwegs, trägst du einfach deine freien Tage ein: Die App schlägt Treffpunkte vor, die du gut erreichst. Du entscheidest, wann und wo.' : 'Deine Reise-App für eure gemeinsamen Touren mit dem Marco Polo. Und falls du nach der Pension einmal länger unterwegs bist, lassen sich Treffen mit Sarah ganz einfach planen. Alles Gute zum 60.!') : null,
     nameFeld ? [h('label', { for: 'einl-name' }, 'Wie heisst du?'), nameFeld] : null,
     h('p', { class: 'gross-text' }, 'Mit einem Tipp richtest du dein iPhone als Schlüssel ein. Danach meldest du dich nur noch mit Face ID an. Kein Passwort, nichts zum Merken.'),
     knopf, meldung,
@@ -802,7 +802,7 @@ function tourSpanne(t) {
 function ansichtTouren() {
   const touren = aktiv(S.touren);
   seite('Touren', { tab: 'touren' },
-    h('p', null, 'Eine Tour ist eine Reise mit dem Marco Polo, zum Beispiel «Herbstferien in der Provence», oder später ein Abschnitt der grossen Reise. Abgemachte Treffen erscheinen automatisch dazwischen.'),
+    h('p', null, 'Eine Tour ist eine Reise mit dem Marco Polo, zum Beispiel «Herbstferien in der Provence», oder später einmal eine längere Reise. Abgemachte Treffen erscheinen automatisch dazwischen.'),
     touren.length ? h('ul', { class: 'liste' }, touren.map((t) => h('li', null, h('a', { class: 'zeile', href: `#/tour/${t.id}` },
       h('span', { class: 'zeile-icon', 'aria-hidden': 'true' }, '🗺️'),
       h('span', { class: 'zeile-text' }, h('strong', null, t.titel), h('small', null, `${t.stopps.length} Stopps · ${tourSpanne(t)}`)))))) :
