@@ -29,7 +29,7 @@
    * Anschauen, verschieben und zoomen verändert nichts.
    */
   function pinSteuerung(karte, holeMarker, beiSetzen) {
-    karte.on('click', (e) => pinFrage(karte, e.latlng, 'Pin hierher setzen?', 'Ja, hierher', () => beiSetzen(e.latlng)));
+    karte.on('click', (e) => pinFrage(karte, e.latlng, 'Pin hier setzen?', 'Ja, hier setzen', () => beiSetzen(e.latlng)));
     const ziehbar = (m) => {
       if (!m || m._ziehbar) return;
       m._ziehbar = true;
@@ -38,7 +38,7 @@
       m.on('dragstart', () => { vorher = m.getLatLng(); karte.closePopup(); });
       m.on('dragend', () => {
         const neu = m.getLatLng();
-        pinFrage(karte, neu, 'Pin hier lassen?', 'Ja, hier lassen', () => beiSetzen(neu), () => m.setLatLng(vorher));
+        pinFrage(karte, neu, 'Pin hier setzen?', 'Ja, hier setzen', () => beiSetzen(neu), () => m.setLatLng(vorher));
       });
     };
     ziehbar(holeMarker());
