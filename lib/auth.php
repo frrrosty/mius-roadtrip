@@ -150,7 +150,8 @@ function einladung_laden(string $t): array {
 function a_einladung_info(): void {
     begrenzen('einladung', 60, 600);
     $e = einladung_laden((string)(eingabe()['einladung'] ?? ''));
-    antwort(['name' => $e['name'], 'name_frage' => $e['name_frage'], 'geschenk' => $e['art'] === 'geschenk']);
+    $rolle = $e['art'] === 'geschenk' ? $e['geschenk']['rolle'] : null;
+    antwort(['name' => $e['name'], 'name_frage' => $e['name_frage'], 'geschenk' => $e['art'] === 'geschenk', 'rolle' => $rolle]);
 }
 
 function a_registrieren_start(): void {

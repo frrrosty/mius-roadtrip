@@ -1,6 +1,6 @@
 # mius-roadtrip
 
-Reise-App für Marcel unter https://roadtrip.mius.ch, Version 0.5.2.
+Reise-App für Marcel unter https://roadtrip.mius.ch, Version 0.5.3.
 
 Web-App fürs iPhone: Orte sammeln, Touren planen, Treffen mit der Partnerin nach ihren freien Tagen abmachen. Konzept und Entstehung: Idee «Camper-Reiseplaner» im Repo [frrrosty/mius-WebAppPlanmning](https://github.com/frrrosty/mius-WebAppPlanmning/blob/main/ideen/camper-reiseplaner.md).
 

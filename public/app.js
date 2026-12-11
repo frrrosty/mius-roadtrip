@@ -404,7 +404,7 @@ async function zeigeEinladung(token) {
   bildschirm(
     h('div', { class: 'logo' }, info.geschenk ? '🎁🚐' : '🚐'),
     h('h1', null, info.name ? `Hallo ${info.name}!` : 'Herzlich willkommen!'),
-    info.geschenk ? h('p', { class: 'gross-text' }, info.name ? 'Deine Reise-App für die Touren mit dem Marco Polo: für gemeinsame Ausflüge in den nächsten Jahren und irgendwann vielleicht die ganz grosse Reise. Alles Gute zum 60.!' : 'Hier plant ihr eure gemeinsamen Touren mit dem Marco Polo. Und wenn Marcel einmal länger allein unterwegs ist, verabredet ihr hier eure Treffen.') : null,
+    info.geschenk ? h('p', { class: 'gross-text' }, info.rolle === 'partnerin' ? 'Hier plant ihr eure gemeinsamen Touren mit dem Marco Polo. Und geht es zur Pension einmal auf die grosse Reise, sind eure Treffen unterwegs leicht geplant.' : 'Deine Reise-App für die gemeinsamen Touren mit dem Marco Polo. Und geht es zur Pension einmal auf die grosse Reise, sind die Treffen unterwegs leicht geplant. Alles Gute zum 60.!') : null,
     nameFeld ? [h('label', { for: 'einl-name' }, 'Wie heisst du?'), nameFeld] : null,
     h('p', { class: 'gross-text' }, 'Mit einem Tipp richtest du dein iPhone als Schlüssel ein. Danach meldest du dich nur noch mit Face ID an. Kein Passwort, nichts zum Merken.'),
     knopf, meldung,
@@ -1436,7 +1436,7 @@ async function ansichtFest() {
   try { st = await api('fest_status'); } catch (e) { return seite('QR-Code fürs Fest', { zurueck: '#/mehr', tab: 'mehr' }, h('p', { class: 'meldung' }, e.message)); }
   const reisender = S.personen.find((p) => p.rolle === 'reisender')?.name || 'Er';
   const titel = h('input', { id: 'fest-titel', type: 'text', value: st.titel || `${reisender} wird 60!` });
-  const text = h('textarea', { id: 'fest-text', rows: 3 }, st.text || `Mit dem Marco Polo stehen gemeinsame Touren an, in den nächsten Jahren und irgendwann vielleicht die ganz grosse Reise. Welcher Ort darf auf keinen Fall fehlen? Dein Tipp kommt direkt in die Reise-App.`);
+  const text = h('textarea', { id: 'fest-text', rows: 3 }, st.text || `Gemeinsam mit dem Marco Polo unterwegs: Welcher Ort darf auf den nächsten Touren nicht fehlen? Dein Tipp kommt direkt in die Reise-App.`);
   const bis = h('input', { id: 'fest-bis', type: 'date', value: st.bis || tagPlus(heute(), 21) });
   const speichern = async (neu) => {
     try { await api('fest_einrichten', { titel: titel.value, text: text.value, bis: bis.value, neu }); hinweis(neu ? 'Neuer Code erstellt. Alte Ausdrucke gelten nicht mehr.' : 'Gespeichert.'); ansichtFest(); } catch (e) { hinweis(e.message, 'fehler'); }
