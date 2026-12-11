@@ -764,7 +764,17 @@ async function ortMerken(page, titel, suche, kategorie) {
     await beschenkt.waitForSelector('.fest-banner');
     pruefe((await beschenkt.locator('.fest-banner').textContent()).includes('1 Tipp'), 'Marcel sieht den Tipp vom Fest');
 
-    for (const p of [admin, marcel, partnerin, gast, pc, beschenkt, frau, tischGast]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
+    // Code für ein weiteres Gerät des Verwalters: gleicher Zugang, kein zweites Konto
+    const ipad = await person(browser, 'Samuel iPad');
+    await ipad.goto(`${BASIS}/#einladung=test-geraet-verwalter-0000000000000`);
+    await ipad.waitForSelector('text=weiteren Schlüssel für deinen Verwalter-Zugang');
+    await knopf(ipad, 'iPhone als Schlüssel einrichten').click();
+    await ipad.waitForSelector('text=Dein iPhone ist eingerichtet');
+    const ichIpad = await ipad.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).ich);
+    const adminIch = await admin.evaluate(async () => (await (await fetch('api.php?a=stand')).json()).ich);
+    pruefe(ichIpad.id === adminIch.id && ichIpad.rolle === 'admin', 'Gerätecode verbindet das iPad mit dem bestehenden Verwalter-Zugang');
+
+    for (const p of [admin, marcel, partnerin, gast, pc, beschenkt, frau, tischGast, ipad]) pruefe(p.fehlerListe.length === 0, `Keine JavaScript-Fehler bei ${p.name}${p.fehlerListe.length ? ': ' + p.fehlerListe.join(' | ') : ''}`);
   } catch (e) {
     fehler++;
     console.log('ABBRUCH:', e.message);

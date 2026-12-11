@@ -402,9 +402,9 @@ async function zeigeEinladung(token) {
     },
   }, 'iPhone als Schlüssel einrichten');
   bildschirm(
-    h('div', { class: 'logo' }, info.geschenk ? '🎁🚐' : '🚐'),
+    h('div', { class: 'logo' }, info.geschenk && info.rolle !== 'admin' ? '🎁🚐' : '🚐'),
     h('h1', null, info.name ? `Hallo ${info.name}!` : 'Herzlich willkommen!'),
-    info.geschenk ? h('p', { class: 'gross-text' }, info.rolle === 'partnerin' ? 'Hier plant ihr eure gemeinsamen Ausflüge mit dem Büssli. Und ist Marcel einmal länger unterwegs, trägst du einfach deine freien Tage ein: Die App schlägt Treffpunkte vor, die du gut erreichst. Du entscheidest, wann und wo.' : 'Deine Reise-App für eure gemeinsamen Touren mit dem Büssli. Und falls du nach der Pension einmal länger unterwegs bist, lassen sich Treffen mit Sarah ganz einfach planen. Alles Gute zum 60.!') : null,
+    info.rolle === 'admin' ? h('p', { class: 'gross-text' }, 'Hier richtest du dieses Gerät als weiteren Schlüssel für deinen Verwalter-Zugang ein. Deine Daten und Rechte bleiben gleich.') : info.geschenk ? h('p', { class: 'gross-text' }, info.rolle === 'partnerin' ? 'Hier plant ihr eure gemeinsamen Ausflüge mit dem Büssli. Und ist Marcel einmal länger unterwegs, trägst du einfach deine freien Tage ein: Die App schlägt Treffpunkte vor, die du gut erreichst. Du entscheidest, wann und wo.' : 'Deine Reise-App für eure gemeinsamen Touren mit dem Büssli. Und falls du nach der Pension einmal länger unterwegs bist, lassen sich Treffen mit Sarah ganz einfach planen. Alles Gute zum 60.!') : null,
     nameFeld ? [h('label', { for: 'einl-name' }, 'Wie heisst du?'), nameFeld] : null,
     h('p', { class: 'gross-text' }, 'Mit einem Tipp richtest du dein iPhone als Schlüssel ein. Danach meldest du dich nur noch mit Face ID an. Kein Passwort, nichts zum Merken.'),
     knopf, meldung,

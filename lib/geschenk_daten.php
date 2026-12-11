@@ -9,6 +9,8 @@ return [
     'einladungen' => [
         '9e2b7ff850db7d5c37b8328dccd8b317145c8cdc598a3883234ecc4ca9ca828e' => ['name' => 'Marcel', 'rolle' => 'reisender', 'bis' => '2027-03-31'],
         '11d4703c32e44badc5516464520db2007050b0a9cd12a0814665e973d27b07ef' => ['name' => 'Sarah', 'rolle' => 'partnerin', 'bis' => '2027-03-31'],
+        // Weiteres Gerät (iPad) für Samuels bestehenden Verwalter-Zugang, kurz gültig
+        '88beb8ec98c09bf8ec0ebe8845b7f6190bb77f2c6f091d9c486cb3b9e2d60e68' => ['name' => null, 'rolle' => 'admin', 'bis' => '2026-12-14', 'bestehend' => true],
     ],
     // Tischkarten am Fest: Gäste schenken Reisetipps ohne Anmeldung
     'fest' => [

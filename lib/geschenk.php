@@ -30,6 +30,15 @@ function geschenk_finden(string $token): ?array {
 function geschenk_user_id(string $hash, array $e): string {
     $id = einstellung("geschenk_user_$hash");
     if ($id) return $id;
+    if (!empty($e['bestehend'])) {
+        // Code für ein weiteres Gerät: an den ältesten aktiven Zugang dieser Rolle binden (der Verwalter), auch wenn er schon Schlüssel hat
+        $st = db()->prepare('SELECT id FROM users WHERE rolle = ? AND aktiv = 1 ORDER BY erstellt LIMIT 1');
+        $st->execute([$e['rolle']]);
+        $id = $st->fetchColumn() ?: null;
+        if (!$id) fehler('Es gibt noch keinen Zugang, dem dieses Gerät zugeordnet werden kann.', 410);
+        einstellung_setzen("geschenk_user_$hash", $id);
+        return $id;
+    }
     if ($e['name']) {
         $st = db()->prepare('SELECT u.id FROM users u WHERE u.name = ? AND u.rolle = ? AND u.aktiv = 1
             AND NOT EXISTS (SELECT 1 FROM credentials c WHERE c.user_id = u.id) ORDER BY u.erstellt LIMIT 1');
