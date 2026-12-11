@@ -668,10 +668,10 @@ function formularOrt(id, p) {
   const titel = h('input', { id: 'ort-titel', type: 'text', value: d.titel, placeholder: 'z. B. Pont du Gard', oninput: (e) => { d.titel = e.target.value; geaendert(); } });
   const ortInfo = h('p', { class: 'klein', id: 'ort-koord' });
   const zeigeKoord = () => { ortInfo.textContent = hatKoord(d) ? '✓ Punkt auf der Karte gesetzt.' : 'Noch kein Punkt gesetzt. Nimm deinen Standort, suche den Ort oder tippe auf die Karte.'; };
-  let k = null, marker = null;
+  let k = null, marker = null, pinZiehbar = null;
   const setzePunkt = (lat, lng, zoom) => {
     d.lat = Math.round(lat * 1e6) / 1e6; d.lng = Math.round(lng * 1e6) / 1e6; geaendert(); zeigeKoord();
-    if (k) { if (marker) marker.setLatLng([d.lat, d.lng]); else marker = L.marker([d.lat, d.lng]).addTo(k); k.setView([d.lat, d.lng], zoom || Math.max(k.getZoom(), 12)); }
+    if (k) { if (marker) marker.setLatLng([d.lat, d.lng]); else { marker = L.marker([d.lat, d.lng]).addTo(k); pinZiehbar?.(marker); } k.setView([d.lat, d.lng], zoom || Math.max(k.getZoom(), 12)); }
   };
 
   const suchErgebnisse = h('ul', { class: 'liste kompakt' });
@@ -753,7 +753,7 @@ function formularOrt(id, p) {
       h('div', { class: 'suchzeile' }, suchfeld, h('button', { class: 'knopf', type: 'button', onclick: () => suchen(true) }, 'Suchen')),
       suchErgebnisse,
       h('div', { class: 'karte', id: 'karte-form' }),
-      h('p', { class: 'klein' }, 'Du kannst auch direkt auf die Karte tippen.'),
+      h('p', { class: 'klein' }, 'Du kannst auch auf die Karte tippen (die App fragt nach) oder den Pin ziehen, um ihn genau zu setzen.'),
       ortInfo),
     h('fieldset', null, h('legend', null, 'Was ist es?'), katWahl),
     h('fieldset', null, h('legend', null, 'Stand'), statusWahl),
@@ -773,7 +773,8 @@ function formularOrt(id, p) {
   k = karte($('#karte-form'), hatKoord(d) ? { mitte: [d.lat, d.lng], zoom: 12 } : {});
   if (k) {
     if (hatKoord(d)) marker = L.marker([d.lat, d.lng]).addTo(k);
-    k.on('click', (e) => setzePunkt(e.latlng.lat, e.latlng.lng));
+    // Tippen fragt nach, Pin lässt sich ziehen: Anschauen und Zoomen verändert nichts
+    pinZiehbar = window.pinSteuerung(k, () => marker, (ll) => { k.closePopup(); setzePunkt(ll.lat, ll.lng); });
   }
   if (aus && !hatKoord(d) && d.titel) { suchfeld.value = d.titel; }
 }

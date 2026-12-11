@@ -166,6 +166,18 @@ async function ortMerken(page, titel, suche, kategorie) {
     await marcel.click('#ort-speichern');
     await marcel.waitForSelector('.etikett');
     pruefe(true, 'Ort mit aktuellem Standort gemerkt');
+    // Ort von Hand auf der Karte setzen: mit Rückfrage
+    await tab(marcel, 'orte');
+    await marcel.locator('a.schwebend').click();
+    await marcel.fill('#ort-titel', 'Pin von Hand');
+    await marcel.locator('#karte-form').click({ position: { x: 120, y: 120 } });
+    await marcel.waitForSelector('.pin-frage');
+    pruefe((await marcel.locator('#ort-koord').textContent()).includes('Noch kein Punkt'), 'Tippen auf die Karte setzt den Punkt nicht ungefragt');
+    await marcel.locator('.pin-ja').click();
+    await marcel.waitForSelector('text=Punkt auf der Karte gesetzt');
+    await marcel.click('#ort-speichern');
+    await marcel.waitForSelector('.etikett');
+    pruefe(true, 'Punkt nach Bestätigung gesetzt und Ort gemerkt');
 
     // Schutz vor eingeschleustem Code
     await tab(marcel, 'orte');
@@ -440,6 +452,21 @@ async function ortMerken(page, titel, suche, kategorie) {
     await gast.waitForSelector('.ortsuche-karte:not([hidden]) .leaflet-container, .ortsuche-karte.leaflet-container:not([hidden])');
     pruefe((await gast.inputValue('#g-ort')) === 'Gorges du Verdon' && (await gast.locator('.ortsuche-status').textContent()).includes('✓'), 'Gewählter Ort erscheint auf einer kleinen Karte');
     await foto(gast, '19b-fest-ortsuche');
+    // Tippen auf die Karte versetzt den Pin nicht sofort, sondern fragt nach
+    const pinVorher = await gast.evaluate(() => document.querySelector('.ortsuche-karte .leaflet-marker-icon').style.transform);
+    await gast.locator('.ortsuche-karte').click({ position: { x: 60, y: 60 } });
+    await gast.waitForSelector('.pin-frage');
+    await gast.locator('.pin-nein').click();
+    const pinNachAbbruch = await gast.evaluate(() => document.querySelector('.ortsuche-karte .leaflet-marker-icon').style.transform);
+    pruefe(pinVorher === pinNachAbbruch && await gast.locator('.pin-frage').count() === 0, 'Tippen auf die Karte fragt nach, «Abbrechen» lässt den Pin stehen');
+    await gast.locator('.ortsuche-karte').click({ position: { x: 60, y: 60 } });
+    await gast.locator('.pin-ja').click();
+    await gast.waitForSelector('.ortsuche-status:has-text("Pin genau gesetzt")');
+    const pinNeu = await gast.evaluate(() => document.querySelector('.ortsuche-karte .leaflet-marker-icon').style.transform);
+    pruefe(pinNeu !== pinVorher && await gast.locator('text=Zurück zum Suchergebnis').isVisible(), 'Nach «Ja, hierher» sitzt der Pin dort, Zurücksetzen wird angeboten');
+    await foto(gast, '19c-fest-pin');
+    await gast.locator('text=Zurück zum Suchergebnis').click();
+    pruefe(await gast.evaluate(() => document.querySelector('.ortsuche-karte .leaflet-marker-icon').style.transform) === pinVorher, 'Zurücksetzen bringt den Pin zum Suchergebnis');
     await gast.locator('.kachel[data-kat="natur"]').click();
     await gast.fill('#g-nachricht', 'Unbedingt mit dem Kanu fahren! Alles Gute zum 60.');
     await gast.setInputFiles('#g-foto', path.join(__dirname, '..', 'public', 'icon-512.png'));

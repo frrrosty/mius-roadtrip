@@ -252,6 +252,14 @@ details.land ul { margin: 4px 0; padding-left: 20px; }
 .tab { font-size: 0.75rem; }
 
 /* 0.5.7: Ortssuche mit Vorschlägen */
-.ortsuche-karte { height: 200px; }
+.ortsuche-karte { height: 250px; }
 .ortsuche-status { margin: 6px 0; }
 .vorschlagsliste .zeile { min-height: 52px; }
+
+/* 0.5.9: Pin mit Rückfrage */
+.pin-popup .leaflet-popup-content { margin: 12px 14px; font: inherit; font-size: 1rem; }
+.pin-frage p { margin: 0 0 8px; font-weight: 700; }
+.pin-frage .knopfreihe { margin: 0; flex-wrap: nowrap; }
+.pin-frage .knopf.klein { min-height: 44px; white-space: nowrap; padding: 6px 10px; font-size: 0.95rem; }
+.pin-frage .knopfreihe { gap: 6px; }
+.karten-hinweis { margin-top: 4px; }

@@ -13,6 +13,38 @@
     return e;
   };
 
+  /** Kleine Rückfrage direkt auf der Karte. Ohne «Ja» passiert nichts (beiNein wird dann aufgerufen). */
+  function pinFrage(karte, latlng, text, jaText, beiJa, beiNein) {
+    let bestaetigt = false;
+    const box = el('div', { class: 'pin-frage' }, el('p', null, text), el('div', { class: 'knopfreihe' },
+      el('button', { type: 'button', class: 'knopf klein haupt pin-ja', onclick: () => { bestaetigt = true; karte.closePopup(); beiJa(); } }, jaText),
+      el('button', { type: 'button', class: 'knopf klein pin-nein', onclick: () => karte.closePopup() }, 'Abbrechen')));
+    const popup = L.popup({ closeButton: false, className: 'pin-popup', maxWidth: 240, autoPan: true, keepInView: true, autoPanPadding: [12, 12] }).setLatLng(latlng).setContent(box);
+    popup.on('remove', () => { if (!bestaetigt && beiNein) beiNein(); });
+    popup.openOn(karte);
+  }
+
+  /**
+   * Pin genau setzen: Tippen auf die Karte fragt nach, der Pin lässt sich ziehen (danach ebenfalls Rückfrage).
+   * Anschauen, verschieben und zoomen verändert nichts.
+   */
+  function pinSteuerung(karte, holeMarker, beiSetzen) {
+    karte.on('click', (e) => pinFrage(karte, e.latlng, 'Pin hierher setzen?', 'Ja, hierher', () => beiSetzen(e.latlng)));
+    const ziehbar = (m) => {
+      if (!m || m._ziehbar) return;
+      m._ziehbar = true;
+      m.dragging.enable();
+      let vorher = null;
+      m.on('dragstart', () => { vorher = m.getLatLng(); karte.closePopup(); });
+      m.on('dragend', () => {
+        const neu = m.getLatLng();
+        pinFrage(karte, neu, 'Pin hier lassen?', 'Ja, hier lassen', () => beiSetzen(neu), () => m.setLatLng(vorher));
+      });
+    };
+    ziehbar(holeMarker());
+    return ziehbar;
+  }
+
   /** Sucht Orte und gibt einheitliche Treffer zurück: { name, beschreibung, lat, lng } */
   async function ortSuchen(q, { genau = false } = {}) {
     q = (q || '').trim();
@@ -45,7 +77,9 @@
     const liste = el('ul', { class: 'liste kompakt vorschlagsliste', role: 'listbox' });
     const status = el('p', { class: 'klein ortsuche-status', 'aria-live': 'polite' });
     const kartenBox = el('div', { class: 'karte ortsuche-karte', hidden: true });
-    let karte = null, marker = null, warte = null, letzte = '', aktuell = [];
+    const kartenHinweis = el('p', { class: 'klein karten-hinweis', hidden: true }, 'Zum Anschauen verschieben und zoomen. Zum genauen Setzen auf die Karte tippen oder den Pin ziehen.');
+    const zurueck = el('button', { type: 'button', class: 'knopf klein', hidden: true }, '↺ Zurück zum Suchergebnis');
+    let karte = null, marker = null, warte = null, letzte = '', aktuell = [], gewaehlt = null, ziehbar = null;
 
     const zeigeKarte = (t) => {
       if (!mitKarte || !window.L) return;
@@ -53,15 +87,27 @@
       if (!karte) {
         karte = L.map(kartenBox, { fadeAnimation: false, zoomAnimation: false, markerZoomAnimation: false }).setView([t.lat, t.lng], 11);
         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(karte);
-        karte.on('click', (e) => {
-          const neu = { ...t, lat: Math.round(e.latlng.lat * 1e6) / 1e6, lng: Math.round(e.latlng.lng * 1e6) / 1e6 };
+        ziehbar = pinSteuerung(karte, () => marker, (ll) => {
+          const neu = { ...gewaehlt, lat: Math.round(ll.lat * 1e6) / 1e6, lng: Math.round(ll.lng * 1e6) / 1e6 };
           marker.setLatLng([neu.lat, neu.lng]);
-          status.textContent = '✓ Punkt auf der Karte angepasst.';
+          status.textContent = `✓ Pin genau gesetzt (${gewaehlt.name}).`;
+          zurueck.hidden = false;
           beiWahl(neu);
         });
+        zurueck.addEventListener('click', () => {
+          marker.setLatLng([gewaehlt.lat, gewaehlt.lng]);
+          karte.setView([gewaehlt.lat, gewaehlt.lng], Math.max(karte.getZoom(), 11));
+          zurueck.hidden = true;
+          status.textContent = `✓ ${gewaehlt.name}${gewaehlt.beschreibung ? ', ' + gewaehlt.beschreibung : ''}`;
+          beiWahl(gewaehlt);
+        });
       }
+      karte.closePopup();
       karte.setView([t.lat, t.lng], 11);
       if (marker) marker.setLatLng([t.lat, t.lng]); else marker = L.marker([t.lat, t.lng]).addTo(karte);
+      ziehbar(marker);
+      kartenHinweis.hidden = false;
+      zurueck.hidden = true;
       setTimeout(() => karte.invalidateSize(), 50);
     };
 
@@ -69,7 +115,8 @@
       liste.replaceChildren();
       eingabe.value = t.name;
       letzte = t.name;
-      status.textContent = `✓ ${t.name}${t.beschreibung ? ', ' + t.beschreibung : ''}${mitKarte && window.L ? '. Stimmt der Punkt nicht? Auf die Karte tippen.' : ''}`;
+      gewaehlt = t;
+      status.textContent = `✓ ${t.name}${t.beschreibung ? ', ' + t.beschreibung : ''}`;
       zeigeKarte(t);
       beiWahl(t);
     };
@@ -104,9 +151,10 @@
       e.preventDefault();
       if (aktuell.length && liste.childElementCount) waehle(aktuell[0]); else suchen(true);
     });
-    return { element: el('div', { class: 'ortsuche' }, status, liste, kartenBox), suchen };
+    return { element: el('div', { class: 'ortsuche' }, status, liste, kartenBox, kartenHinweis, zurueck), suchen };
   }
 
   window.ortSuchen = ortSuchen;
+  window.pinSteuerung = pinSteuerung;
   window.ortsucheErstellen = ortsucheErstellen;
 })();
