@@ -31,13 +31,14 @@ function a_fest_eintrag(): void {
     $in = eingabe(3 * 1024 * 1024);
     fest_pruefen(is_string($in['k'] ?? null) ? $in['k'] : '');
     // Jeder Versuch zählt, auch fehlgeschlagene, und zwar vor der teuren Bildverarbeitung
-    begrenzen('fest_eintrag', 40, 600);
+    // Grosszügig: Am Fest teilen sich viele Gäste dasselbe WLAN oder dieselbe Adresse des Mobilfunkanbieters
+    begrenzen('fest_eintrag', 150, 600);
     // Mengenbegrenzung: am Fest teilen sich viele Gäste dasselbe WLAN, darum grosszügig
     $ip = hash('sha256', ($_SERVER['REMOTE_ADDR'] ?? '') . 'fest');
     db()->prepare('DELETE FROM fest_log WHERE zeit < ?')->execute([time() - 3600]);
     $st = db()->prepare('SELECT COUNT(*) FROM fest_log WHERE ip = ?');
     $st->execute([$ip]);
-    if ((int)$st->fetchColumn() >= 150) fehler('Gerade sind sehr viele Einträge gekommen. Bitte in ein paar Minuten nochmals.', 429);
+    if ((int)$st->fetchColumn() >= 400) fehler('Gerade sind sehr viele Einträge gekommen. Bitte in ein paar Minuten nochmals.', 429);
     if ((int)db()->query('SELECT COUNT(*) FROM gaeste')->fetchColumn() >= 1000) fehler('Das Gästebuch ist voll.', 429);
 
     $id = $in['id'] ?? '';

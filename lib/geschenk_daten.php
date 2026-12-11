@@ -15,7 +15,7 @@ return [
     'fest' => [
         'hash' => '3a91ff400ce48fade27d8ebf9382632f01503aa1037093dc758b5de3831969db',
         'titel' => 'Marcel wird 60!',
-        'text' => 'Marcel plant eine grosse Reise mit dem Marco Polo. Welcher Ort darf auf keinen Fall fehlen? Dein Tipp kommt direkt in seine Reise-App.',
+        'text' => 'Mit dem Marco Polo stehen gemeinsame Touren an, in den nächsten Jahren und irgendwann vielleicht die ganz grosse Reise. Welcher Ort darf auf keinen Fall fehlen? Dein Tipp kommt direkt in die Reise-App.',
         'bis' => '2027-01-10',
     ],
 ];
